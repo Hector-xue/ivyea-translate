@@ -1,169 +1,27 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ivyea Translate · 随手即译的桌面 AI 翻译</title>
-<meta name="description" content="划词翻译（Ctrl+C+C）、截图翻译、反向写作。内置免费引擎开箱即用，也可接自己的大模型。智能中英互译、14 种语言、7 种风格。Windows 桌面翻译软件，macOS 版 Beta。">
-<meta property="og:title" content="Ivyea Translate · 随手即译">
-<meta property="og:description" content="划词 · 截图 · 反向写作，内置免费引擎开箱即用的桌面 AI 翻译。">
-<meta property="og:image" content="https://translate.ivyea.com/assets/logo.png">
-<meta name="theme-color" content="#f7f8f3">
-<link rel="icon" href="assets/favicon.ico">
-<link rel="stylesheet" href="kit/ivyea-kit.css?v=20261129">
-<style>
-  .hero-shot{position:relative}
-  .hero-shot .pop{position:absolute;width:58%;left:-8%;bottom:-10%;border-radius:14px;box-shadow:0 0 0 1px rgba(22,27,18,.08),0 40px 70px -30px rgba(38,59,25,.5)}
-  @media (max-width:960px){.hero-shot .pop{left:auto;right:-4%;bottom:-8%;width:52%}}
-</style>
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ivyea Translate · 桌面 AI 翻译与截图识别</title>
+<meta name="description" content="双复制翻译、截图 OCR、回译校对和可选本地模型。下载 Windows 与 Apple Silicon 测试版。">
+<meta property="og:type" content="website"><meta property="og:title" content="Ivyea Translate · 桌面 AI 翻译与截图识别">
+<meta property="og:description" content="双复制翻译、截图 OCR、回译校对和可选本地模型。下载 Windows 与 Apple Silicon 测试版。"><meta property="og:url" content="https://translate.ivyea.com/">
+<meta property="og:image" content="https://translate.ivyea.com/assets/ivy/translate.png"><meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://translate.ivyea.com/"><link rel="icon" href="/assets/favicon.ico">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('ivyea-theme')||'light'}catch(e){}</script>
+<link rel="preload" href="/kit/fonts/inter.woff2" as="font" crossorigin>
+<link rel="stylesheet" href="/assets/ivy/ivy-18c6a245d8.css"><script src="/assets/ivy/ivy-f5f74e1645.js" defer></script>
 </head>
-<body>
-
-<header class="ik-top">
-  <div class="ik-bar">
-    <a class="ik-brand" href="/"><img src="assets/logo.png" alt="" width="28" height="28">Ivyea Translate</a>
-    <nav class="ik-nav">
-      <a href="#features"><span class="n">01</span>功能</a>
-      <a href="#details"><span class="n">02</span>细节</a>
-      <a href="#download"><span class="n">03</span>下载</a>
-      <a href="https://ivyea.com/?utm_source=translate&amp;utm_medium=nav" target="_blank" rel="noopener">Ivyea</a>
-    </nav>
-    <div class="ik-act">
-      <a class="ik-gh" href="https://github.com/Hector-xue/ivyea-translate" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
-      <a class="ik-btn sm" href="#download">下载 <span class="arr">→</span></a>
-      <button class="ik-menu" type="button" aria-label="菜单" aria-expanded="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 5h12M2 11h12"/></svg></button>
-    </div>
-  </div>
-</header>
-
-<main>
-  <section class="ik-hero">
-    <canvas class="ik-field" data-i="0.75" data-fx="0.75" data-fy="0.5" aria-hidden="true"></canvas>
-    <div class="ik-wrap ik-hero-grid">
-      <div class="ik-hero-copy">
-        <span class="ik-badge" data-r><img src="assets/logo.png" alt=""><b>Ivyea</b>桌面 AI 翻译</span>
-        <h1 class="ik-display" data-r data-d="1">让翻译，<br><span class="ik-ivy">自然生长</span></h1>
-        <p class="ik-lead" data-r data-d="2">选中文字连按 <kbd>Ctrl</kbd>+<kbd>C</kbd>+<kbd>C</kbd>，译文就在光标下面。截图翻译、反向写作也一样顺手。</p>
-        <!-- 默认 Windows 优先；下方脚本检测到 macOS 会把 dmg 提到首位。无 JS 时两个按钮都在。 -->
-        <div class="ik-cta" id="hero-cta" data-r data-d="3">
-          <a class="ik-btn" data-plat="win" href="/download/IvyeaTranslate-Setup.exe">下载 Windows 版 <span class="arr">↓</span></a>
-          <a class="ik-btn line" data-plat="mac" href="/download/IvyeaTranslate-mac-arm64.dmg">macOS 版 <span class="tag">Beta</span></a>
-        </div>
-        <p class="ik-hero-note" data-r data-d="4">Windows 10/11 · macOS Apple Silicon（Beta，未签名，首次右键 → 打开）</p>
-      </div>
-      <div class="hero-shot" data-r="scale" data-d="2">
-        <div class="ik-window ik-float"><img src="assets/app-main.png" alt="Ivyea Translate 主界面" width="1720" height="1320"></div>
-        <img class="pop" src="assets/app-popup.png" alt="划词翻译弹窗" width="1040" height="582" loading="lazy">
-      </div>
-    </div>
-  </section>
-
-  <section class="ik-sec" id="features">
-    <div class="ik-wrap">
-      <div class="ik-head">
-        <span class="ik-eyebrow" data-n="(01)" data-r>三种用法</span>
-        <h2 class="ik-h2" data-r data-d="1">译文出现在<br><span class="ik-ivy">你手已经在的地方</span></h2>
-      </div>
-      <div class="ik-grid c3">
-        <article class="ik-card" data-r><span class="num">01</span><h3 class="ik-h3">划词翻译</h3><p>选中任意文字，按 <b>Ctrl+C+C</b>，译文在光标下方弹出。默认中英自动互译，弹窗可拖动、可调大小；点「详解」看重点词读音、语法和更地道的说法。</p></article>
-        <article class="ik-card" data-r data-d="1"><span class="num">02</span><h3 class="ik-h3">截图翻译</h3><p>按 <b>Ctrl+Alt+S</b> 框选屏幕任意区域，本机 OCR 识别后翻译。译文弹窗总在框选区域之外，不挡原文。</p></article>
-        <article class="ik-card" data-r data-d="2"><span class="num">03</span><h3 class="ik-h3">反向写作</h3><p>用母语写要点，生成地道的外语邮件、消息、评论或社媒贴文，再回译一遍确认意思没跑偏。</p></article>
-      </div>
-    </div>
-  </section>
-
-  <section class="ik-sec tint" id="details">
-    <div class="ik-wrap">
-      <div class="ik-head">
-        <span class="ik-eyebrow" data-n="(02)" data-r>细节</span>
-        <h2 class="ik-h2" data-r data-d="1">装完就能翻，<br><span class="ik-ivy">想换模型也随你</span></h2>
-      </div>
-      <div class="ik-list" data-r>
-        <div><b>免费引擎，开箱即用</b><span>内置 DeepL / Google / 必应 自动回退，不配置也能翻</span></div>
-        <div><b>接自己的大模型</b><span>任意 OpenAI 兼容接口：DeepSeek、OpenAI、OpenRouter、硅基流动或自建，Key 只存本机</span></div>
-        <div><b>智能方向</b><span>目标语言设为「自动」：选中中文出英文，其余出中文</span></div>
-        <div><b>14 种语言 · 7 种风格</b><span>中英日韩法德西俄等互译；美式、英式、正式、口语、学术、简洁</span></div>
-        <div><b>本机 OCR</b><span>截图识别在本机完成，图片不上传</span></div>
-        <div><b>弹窗可塑</b><span>可拖动、可钉住、拖边缘调大小，译文历史自动保存</span></div>
-        <div><b>自动更新</b><span>有新版本时弹窗提示，点一下后台下载安装</span></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="ik-sec" id="download">
-    <div class="ik-wrap">
-      <div class="ik-head">
-        <span class="ik-eyebrow" data-n="(03)" data-r>下载</span>
-        <h2 class="ik-h2" data-r data-d="1">把它种进<span class="ik-ivy">你的桌面</span></h2>
-      </div>
-      <div class="ik-dl" data-r>
-        <div>
-          <h3>Windows</h3>
-          <p>Windows 10/11 · 向导安装，带开始菜单和桌面快捷方式，可卸载</p>
-          <a class="ik-btn" href="/download/IvyeaTranslate-Setup.exe">IvyeaTranslate-Setup.exe</a>
-        </div>
-        <div>
-          <h3>macOS <span class="ik-muted" style="font-size:13px;font-weight:500">Beta</span></h3>
-          <p>Apple Silicon · 拖进「应用程序」即可。未签名，首次请右键 → 打开；全局快捷键需在「系统设置 → 隐私与安全性」里给辅助功能和屏幕录制授权</p>
-          <a class="ik-btn line" href="/download/IvyeaTranslate-mac-arm64.dmg">IvyeaTranslate-mac-arm64.dmg</a>
-        </div>
-      </div>
-      <p class="ik-small" style="margin-top:22px">首次使用可以直接用免费引擎，想用大模型就在「设置」里填 API Key · <a class="ik-link" href="https://github.com/Hector-xue/ivyea-translate/releases" target="_blank" rel="noopener">全部版本</a></p>
-    </div>
-  </section>
-</main>
-
-<!--ik-foot:translate-->
-<footer class="ik-foot">
-  <div class="ik-wrap">
-    <div class="ik-foot-grid">
-      <div>
-        <a class="ik-brand" href="https://ivyea.com/?utm_source=translate&amp;utm_medium=footer"><img src="https://ivyea.com/logo.png?v=3" alt="" width="28" height="28" />Ivyea</a>
-        <p data-zh="把 AI 做成每天在用的产品。" data-en="AI-native products you open and use every day.">把 AI 做成每天在用的产品。</p>
-      </div>
-      <div>
-        <h4 data-zh="产品" data-en="Products">产品</h4>
-        <a href="https://ivyea.com/ops/?utm_source=translate&amp;utm_medium=footer" target="_blank" rel="noopener">IvyeaOps</a>
-        <a href="https://qianmian.ivyea.com/?utm_source=translate&amp;utm_medium=footer" target="_blank" rel="noopener" data-zh="千面" data-en="Qianmian">千面</a>
-        <a href="https://agent.ivyea.com/?utm_source=translate&amp;utm_medium=footer" target="_blank" rel="noopener">Ivyea Agent</a>
-        <a href="https://translate.ivyea.com/?utm_source=translate&amp;utm_medium=footer" target="_blank" rel="noopener" aria-current="page">Ivyea Translate</a>
-        <a href="https://note.ivyea.com/?utm_source=translate&amp;utm_medium=footer" target="_blank" rel="noopener">Ivyea Note</a>
-      </div>
-      <div>
-        <h4 data-zh="更多" data-en="More">更多</h4>
-        <a href="https://yujian.ivyea.com/?utm_source=translate&amp;utm_medium=footer" target="_blank" rel="noopener" data-zh="余见" data-en="Yujian">余见</a>
-        <a href="https://wg.ivyea.com/?utm_source=translate&amp;utm_medium=footer" target="_blank" rel="noopener" data-zh="微光" data-en="Lumen">微光</a>
-        <a href="https://sayday.ivyea.com/?utm_source=translate&amp;utm_medium=footer" target="_blank" rel="noopener" data-zh="日日说" data-en="Sayday">日日说</a>
-        <a href="https://jobs.ivyea.com/?utm_source=translate&amp;utm_medium=footer" target="_blank" rel="noopener">Ivyea Jobs</a>
-        <a href="https://amazon.ivyea.com/?utm_source=translate&amp;utm_medium=footer" target="_blank" rel="noopener" data-zh="运营沙盘" data-en="Seller Sandbox">运营沙盘</a>
-      </div>
-      <div>
-        <h4 data-zh="关于" data-en="About">关于</h4>
-        <a href="https://github.com/Hector-xue" target="_blank" rel="noopener">GitHub</a>
-        <a href="mailto:hi@ivyea.com">hi@ivyea.com</a>
-        <button type="button" class="copy" data-copy="xuexiaobao2024y" data-copy-silent><span data-zh="微信" data-en="WeChat">微信</span> xuexiaobao2024y</button>
-      </div>
-    </div>
-    <div class="ik-mark" aria-hidden="true">Ivyea</div>
-    <div class="ik-foot-bottom"><span>© 2026 Ivyea</span><span data-zh="用 AI 做，给每天用。" data-en="Built with AI, for daily use.">用 AI 做，给每天用。</span></div>
-  </div>
-</footer>
-<!--/ik-foot-->
-
-<script src="kit/ivyea-kit.js?v=20261129"></script>
-<script>
-// Mac 访客先看到 dmg，别让他去点 .exe；未知系统保持 Windows 优先
-(function () {
-  var ua = navigator.userAgent || "";
-  var plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
-  var isMac = /Mac/i.test(plat) || (/Macintosh|Mac OS X/i.test(ua) && !/iPhone|iPad/i.test(ua));
-  if (!isMac) return;
-  var cta = document.getElementById("hero-cta"); if (!cta) return;
-  var mac = cta.querySelector('[data-plat="mac"]'), win = cta.querySelector('[data-plat="win"]');
-  if (!mac || !win) return;
-  cta.insertBefore(mac, win);
-  mac.classList.remove("line"); win.classList.add("line");
-})();
-</script>
-</body>
-</html>
+<body class="translate" id="top"><a class="skip" href="#main"><span data-en="Skip to content">跳到正文</span></a>
+<header><div class="wrap bar"><a class="brand" href="/"><img alt="" width="34" height="34" src="/assets/ivy/mark.png">Ivyea Translate</a>
+<nav id="menu" aria-label="导航 / Navigation"><a class="" href="#features"><span data-en="Shortcuts">快捷键</span></a><a class="" href="#details"><span data-en="Engines">翻译引擎</span></a><a class="" href="https://ivyea.com/"><span data-en="Ivyea">全部产品</span></a><a class="narrow" href="https://github.com/Hector-xue/ivyea-translate">GitHub ↗</a></nav>
+<div class="tools"><button class="lang" aria-label="切换语言 / Language">EN</button><button aria-label="切换主题 / Theme" class="theme"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor"/></svg></button><a class="git" href="https://github.com/Hector-xue/ivyea-translate">GitHub ↗</a><a class="navcta" href="#download"><span data-en="Download">下载</span></a><button class="toggle" aria-label="菜单 / Menu" aria-expanded="false" aria-controls="menu"><i></i><i></i></button></div></div></header>
+<main id="main"><section class="lingua"><div class="wrap split">
+<div class="copy"><div class="eyebrow">IVYEA TRANSLATE　 /　 <span data-release>v0.37.3</span>　 /　 MIT</div><h1><span data-en="Translate in place.&lt;br&gt;&lt;em&gt;Stay in flow.&lt;/em&gt;">读懂这一句，<br><em>不用切窗口。</em></span></h1><p><span data-en="Copy twice to translate a selection. Capture text in images and back-translate a reply before sending it.">选中文字，连按两次复制。遇到图片就框选识别，写完回信再用回译核对原意。</span></p><div class="actions"><a class="button " href="#download"><span data-en="Download">下载桌面版</span><i aria-hidden="true">→</i></a><a class="button alt" href="#features"><span data-en="Explore shortcuts">试试快捷键</span><i aria-hidden="true">→</i></a></div></div>
+<div class="word"><div lang="en">It’s a <em>piece of cake.</em></div><a class="zoom " href="/assets/ivy/popup.webp" aria-label="放大 · 词语详解弹窗 · 示例 / Zoom"><img src="/assets/ivy/popup.webp" alt="词语详解弹窗 · 示例" fetchpriority=high><i aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7"/></svg></i></a><div class="caps" aria-hidden="true"><kbd>Ctrl</kbd> + <kbd>C</kbd> <kbd>C</kbd></div></div></div></section><section id="features" class="wrap section feature"><div><div class="heading"><div class="eyebrow">01　 /　 SHORTCUTS</div><h2><span data-en="From reading to replying">从阅读到回信</span></h2><p><span data-en="Choose a Windows shortcut to see how it works. Screenshot of the desktop app.">点选 Windows 默认快捷键，了解操作。右图为桌面主窗口实拍。</span></p></div> <div data-switch><div class="tabs"><button aria-pressed="true">Ctrl + C C</button><button aria-pressed="false">Ctrl + Alt + S</button><button aria-pressed="false">Ctrl + Alt + D</button></div><div class="panels"><article ><h3><span data-en="Copy twice">双复制翻译</span></h3><p><span data-en="Select a passage and copy twice to read the translation.">选中邮件中的一段文字，连续复制两次，在弹窗看译文。</span></p></article><article hidden><h3><span data-en="Screen OCR">截图翻译</span></h3><p><span data-en="Select text in an image to see the translation in a popup.">框出图片里的文字，识别后在弹窗查看。</span></p></article><article hidden><h3><span data-en="Overlay">原位覆盖</span></h3><p><span data-en="See translated text over the selected area. The image stays intact.">在截图区域覆盖译文，原文件保持原样。</span></p></article></div></div></div><a class="zoom " href="/assets/ivy/main.webp" aria-label="放大 · 翻译主窗口 · 虚构询问 / Zoom"><img src="/assets/ivy/main.webp" alt="翻译主窗口 · 虚构询问" loading=lazy><i aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7"/></svg></i></a></section>
+<section class="band" id="details"><div class="wrap section"><div class="heading"><div class="eyebrow">02　 /　 ENGINES</div><h2><span data-en="Pick an engine for the text">按内容选择翻译方式</span></h2></div><ol class="steps"><li><small>01</small><h3><span data-en="Online">在线引擎</span></h3><p><span data-en="No personal key needed. The text may go to multiple online providers.">无需自配密钥。在线翻译可能把同一段文字发往多个服务。</span></p></li><li><small>02</small><h3><span data-en="Your model">自选模型</span></h3><p><span data-en="Connect an OpenAI-compatible model for explanations and writing support.">连接兼容 OpenAI 的服务，按需使用语言讲解和写作辅助。</span></p></li><li><small>03</small><h3><span data-en="On device">本地模型</span></h3><p><span data-en="Download Hy-MT2, select the local model and save. Explanations use the configured model separately.">下载 Hy-MT2 后，在引擎里明确选用本地模型并保存。弹窗详解会单独调用配置的模型。</span></p></li></ol></div></section><section id="download" class="wrap section"><div class="heading"><div class="eyebrow">03　 /　 DOWNLOAD</div><h2><span data-en="Get the desktop app">把翻译放到手边</span></h2><p><span data-en="Windows x64 supports in-app updates. The unsigned Apple Silicon beta requires manual updates.">Windows x64 支持应用内更新。Apple Silicon 测试版未签名，需手动下载更新。</span></p></div><div class="actions"><a class="button " href="/download/IvyeaTranslate-Setup.exe">Windows x64<i aria-hidden="true">→</i></a><a class="button alt" href="/download/IvyeaTranslate-mac-arm64.dmg">Apple Silicon · Beta<i aria-hidden="true">→</i></a><a class="button alt" href="https://github.com/Hector-xue/ivyea-translate#readme"><span data-en="Setup guide">配置指南</span><i aria-hidden="true">↗</i></a></div></section><section class="wrap section faq"><div><div class="heading"><div class="eyebrow">FAQ</div><h2><span data-en="Questions">常见问题</span></h2></div></div><div><details><summary><span data-en="Is automatic mode offline?">自动模式能保证离线吗？</span></summary><p><span data-en="Automatic mode may go online. Select the local model explicitly and avoid online explanations.">自动模式可能调用在线服务。需离线翻译时，手动选择本地模型，避免调用在线详解。</span></p></details><details><summary><span data-en="How do I check a translation?">怎么检查译文？</span></summary><p><span data-en="Back-translation can reveal changes in meaning. Verify names, numbers and dates yourself.">回译有助于发现语义偏差，发送前仍要核实数字、日期和姓名。</span></p></details></div></section></main>
+<footer><div class="wrap"><div class="base"><div><a href="https://ivyea.com/" class="brand"><img width="32" height="32" alt="" src="/assets/ivy/mark.png">Ivyea</a><p><span data-en="AI tools for everyday work.">把 AI 做成每天在用的产品。</span></p></div>
+<div><b><span data-en="Products">产品</span></b><a class="" href="https://ivyea.com/">Ivyea</a><a class="" href="https://ivyea.com/ops/">IvyeaOps</a><a class="" href="https://agent.ivyea.com/">IvyeaAgent</a><a class="" href="https://note.ivyea.com/">Ivyea Note</a><a class="" href="https://ivyea.com/jobs/">Ivyea Jobs</a></div><div><b><span data-en="Explore">探索更多</span></b><a class="" href="https://qianmian.ivyea.com/?utm_source=translate&amp;utm_medium=footer"><span data-en="Qianmian">千面</span></a><a class="" href="https://amazon.ivyea.com/?utm_source=translate&amp;utm_medium=footer"><span data-en="Seller Sandbox">运营沙盘</span></a><a class="" href="https://yujian.ivyea.com/?utm_source=translate&amp;utm_medium=footer"><span data-en="Yujian">余见</span></a><a class="" href="https://wg.ivyea.com/?utm_source=translate&amp;utm_medium=footer"><span data-en="Lumen">微光</span></a><a class="" href="https://sayday.ivyea.com/?utm_source=translate&amp;utm_medium=footer"><span data-en="Sayday">日日说</span></a><a class="" href="https://mendao.ivyea.com/?utm_source=translate&amp;utm_medium=footer"><span data-en="Mendao">门道社区</span></a></div><div><b><span data-en="Connect">参与</span></b><a class="" href="https://github.com/Hector-xue">GitHub ↗</a><a class="" href="mailto:hi@ivyea.com">hi@ivyea.com</a><a class="" href="https://ivyea.com/#contact"><span data-en="Get in touch">联系与反馈</span></a><a class="" href="https://github.com/Hector-xue/ivyea-translate/issues"><span data-en="Issues">提交问题</span></a><a class="" href="https://github.com/Hector-xue/ivyea-translate/releases"><span data-en="Releases">版本记录</span></a></div></div>
+<div class="credit"><small>© 2026 Ivyea</small><a class="" href="#top"><span data-en="Back to top ↑">回到顶部 ↑</span></a></div></div></footer>
+<dialog aria-label="大图 / Full size"><button aria-label="关闭 / Close">×</button><img alt=""></dialog>
+<div role="status" class="notice"></div>
+</body></html>
