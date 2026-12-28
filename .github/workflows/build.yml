@@ -2,6 +2,15 @@ name: CI & Desktop Build
 
 on:
   push:
+    paths-ignore:
+      - 'README*.md'
+      - 'docs/**/*.md'
+      - 'docs/**/*.png'
+      - 'docs/**/*.jpg'
+      - 'docs/**/*.jpeg'
+      - 'docs/**/*.webp'
+      - 'docs/**/*.gif'
+      - 'docs/**/*.svg'
     branches: [main]
     tags: ["v*"]
   workflow_dispatch:
