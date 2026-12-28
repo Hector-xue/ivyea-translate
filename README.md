@@ -1,65 +1,70 @@
-[![Ivyea Translate · 桌面翻译与外语写作](docs/brand/cover.png)](https://translate.ivyea.com/)
+[![Ivyea Translate](docs/brand/cover.webp)](https://translate.ivyea.com/)
+
+**中文** · [English](README_EN.md)　 [下载 Windows](https://translate.ivyea.com/download/IvyeaTranslate-Setup.exe) · [Mac 测试版](https://translate.ivyea.com/download/IvyeaTranslate-mac-arm64.dmg) · [界面演示](https://translate.ivyea.com/#preview) · [v0.37.3](https://github.com/Hector-xue/ivyea-translate/releases/tag/v0.37.3)
 
 # Ivyea Translate
 
-**选中原文，连按两次复制。看完译文，留在刚才的窗口继续读。**
+**选中文字，连按两次复制，在光标旁看译文。** 读外文资料时，图片里的字也能框选识别。回邮件时，用母语写要点，再对照回译检查日期、数字和语气。
 
-网页里的短语、截图里的菜单、准备发出的外语邮件，都可以在桌面上处理。文字能选就复制，选不了就框选。要回复时，把要点写成母语草稿，生成外语版本，再用回译核对意思。
+[MIT 开源](LICENSE) · Windows x64 · macOS Apple Silicon 未签名 Beta · [在线、模型与本地翻译](#选择翻译引擎)
 
-[官网](https://translate.ivyea.com/) · [下载安装](#下载安装) · [选择翻译引擎](#选择翻译引擎) · [源码运行](#源码运行) · [更新记录](https://github.com/Hector-xue/ivyea-translate/releases) · [MIT](LICENSE)
+<img src="docs/demo/translate-popup.webp" alt="划词弹窗将 piece of cake 译为小菜一碟，展开词义和用法" width="520" />
 
-<img src="site/assets/app-popup.png" alt="划词弹窗示例，将 piece of cake 译为小菜一碟并展开讲解" width="530" />
-
-<sub>产品界面示例。「详解」需要单独配置大模型。</sub>
+<sub>官网弹窗示例。「详解」需要单独配置大模型。</sub>
 
 ## 下载安装
 
-| 平台 | 安装方式 |
-| --- | --- |
-| Windows x64 | [下载 EXE](https://translate.ivyea.com/download/IvyeaTranslate-Setup.exe)，按向导安装到当前用户目录。 |
-| macOS Apple Silicon | [下载 DMG](https://translate.ivyea.com/download/IvyeaTranslate-mac-arm64.dmg)，拖入「应用程序」。未签名 Beta，见下方说明。 |
+- **Windows x64**　[运行 EXE](https://translate.ivyea.com/download/IvyeaTranslate-Setup.exe)，按向导安装到当前用户目录。
+- **Mac Apple Silicon**　[打开 DMG](https://translate.ivyea.com/download/IvyeaTranslate-mac-arm64.dmg)，拖入「应用程序」。测试版未经签名和公证，系统可能阻止打开。请先核实来源，遵循系统的安全提示。
 
-本文对应 [v0.37.3](https://github.com/Hector-xue/ivyea-translate/releases/tag/v0.37.3)。也可以从 [GitHub Releases](https://github.com/Hector-xue/ivyea-translate/releases/latest) 获取安装包。目前没有 Intel Mac、Linux 或移动端安装包。
+[GitHub Releases](https://github.com/Hector-xue/ivyea-translate/releases/latest) 同步提供这两种安装包。目前没有 Intel Mac、Linux 或手机安装包。
 
-### 试译第一句话
+## 从读到写
 
-安装后先使用一段公开文本，例如选中 `It's a piece of cake.`。Windows 按住 <kbd>Ctrl</kbd> 连按两下 <kbd>C</kbd>。不填 API Key 时，默认通过在线翻译服务获取译文。若要处理不便外发的文本，请先[切到本地模型](#选择翻译引擎)。
+**能选中文字。** 先拿公开短句 `It's a piece of cake.` 试用。Windows 按住 <kbd>Ctrl</kbd> 连按两次 <kbd>C</kbd>，Mac 用 <kbd>⌘</kbd>。在原窗口旁查看、拖动、缩放或钉住译文，按 `Esc` 关闭。默认未填 API Key 时会把文字发给在线翻译服务。处理敏感文本前，先检查[引擎选择](#选择翻译引擎)。
 
-| 场景 | Windows 默认操作 | 结果 |
-| --- | --- | --- |
-| 读网页、文档 | `Ctrl+C+C` | 光标附近弹出译文。可拖动、缩放或钉住，按 `Esc` 关闭。 |
-| 读图片、扫描件 | `Ctrl+Alt+S` | 框选后在本机识别文字，分段翻译，可对照识别原文。 |
-| 读界面上的控件 | `Ctrl+Alt+D` | 译文临时覆盖在原文位置，可切换为对照弹窗。 |
-| 翻长段、写回复 | 打开主窗口 | 使用「翻译」「写作」页，双击历史记录可回填。 |
+**只有图片或扫描件。** Windows 按 `Ctrl+Alt+S`，框选一段文字。应用在本机做 OCR，再分段翻译。先核对识别出的型号和数字。想直接在原位置看译文，可用 `Ctrl+Alt+D` 临时覆盖，也能切回对照弹窗。Mac 两个快捷键默认为 `⌃⌥S` 和 `⌃⌥D`，权限与热键表现仍待真机确认。
 
-Mac 的复制键换成 <kbd>⌘</kbd>，两种截图快捷键默认为 `⌃⌥S` 和 `⌃⌥D`。系统权限和全局热键的真机表现仍待逐项确认。
+**遇到长邮件。** 在主窗口对照原文和译文，确认对方问的是发货日期、追踪链接，还是两者都要。双击历史记录可调回原文。
 
-## 写一封可以自己核对的邮件
+<details>
+<summary>主窗口对照示例</summary>
 
-收到一封询问发货时间的邮件，在主窗口确认对方要的是新日期还是追踪链接。切到「写作」，选邮件场景，写下已确认的要点。接入兼容大模型后，可以按语气生成主题和正文。检查回译里的日期、数字和承诺，再把定稿复制回邮件客户端。
+![官网主窗口示例，发货日期与追踪链接询问](docs/demo/translate-main.webp)
 
-![主窗口演示如何对照一段虚构的发货询问和译文](site/assets/app-main.png)
+</details>
 
-- **写作场景**涵盖邮件、聊天消息、评论、社交平台和通用文本。免费引擎只做直译，无法生成邮件主题或调整语气。
-- **翻译方向**默认在简体中文与英语之间自动切换，也可以固定目标语言、调整互译语言对，或单独设置截图目标语言。
-- **模型辅助**可选正式、口语、学术、简洁等风格，英语还可选美式或英式。弹窗的「详解」可请求词义、语法和表达建议。
+### 回复供应商时，先核对承诺
+
+样品照片中看不清杯盖内侧。打开「写作」，选邮件、目标语言和语气，写下「能否再拍一张盖子内侧的细节？如果下周二前不方便，请告诉我预计时间。」
+
+![写作页输入关于样品照片的要点，尚未点击生成](docs/demo/translate-write.webp)
+
+<sub>v0.37.3 实际 Qt 窗口，虚构草稿。未调用模型。</sub>
+
+配置合适的大模型后，可生成外语主题和正文。默认会把生成结果再译回母语。对照回译，确认「希望下周二前收到照片」没有变成硬性期限，再复制到邮件客户端。免费引擎仅直译，仍可做回译校对。
+
+写作也适用于消息、评论、社交平台和通用文本。翻译默认在简体中文与英语之间自动切换，也能固定目标语、调整语言对或另设截图目标语。大模型可按正式、口语、学术等风格翻译，英语还可选美式或英式。
 
 ## 选择翻译引擎
 
-在「设置」里选择引擎并保存。**下载安装本地模型后，原来的引擎选择仍会保留。**
+- **自动 `auto`**　已配置 API Key 时调用大模型。否则优先使用免费在线服务。若这些服务失败且已安装本地模型，再尝试本地翻译。
+- **免费 `free`**　可能把同一段原文交给 DeepL、Google、腾讯 TranSmart、必应中的多个服务。可用性受网络和服务限制。
+- **我的大模型 `llm`**　调用配置的 OpenAI 兼容接口。可用范围及费用由服务商决定。
+- **本地模型 `local`**　用已下载的 Hy-MT2 和 llama.cpp 在本机翻译。首次下载需要联网，速度取决于设备。
 
-| 选项 | 实际路径 |
-| --- | --- |
-| 自动 `auto` | 有 API Key 时使用已配置的大模型。无 Key 时先走免费在线引擎，若在线请求失败且已装本地模型，再尝试本地翻译。 |
-| 免费 `free` | 使用内置在线服务。可能向 DeepL、Google、腾讯 TranSmart、必应中的多个服务发送同一段原文，受网络和服务限制。 |
-| 我的大模型 `llm` | 调用自己配置的 OpenAI 兼容接口。模型可用性和费用由所选服务决定。 |
-| 本地模型 `local` | 用已下载的 Hy-MT2 和 llama.cpp 在本机翻译。首次下载需要联网，速度取决于设备。 |
+<details>
+<summary>查看设置页与模型安装步骤</summary>
+
+![正式版设置窗口中的主题和引擎选择](docs/demo/translate-settings.webp)
 
 **配置自己的接口。** 打开「设置 → 翻译模型」，选择 DeepSeek、OpenAI、OpenRouter、硅基流动或自定义，核对接口地址、模型名和 API Key。选择相应引擎，测试连接并保存。
 
 **配置离线翻译。** 在「本地模型」卡片点「下载并启用」，按需下载 [Hy-MT2 1.8B](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF) Q4 模型文件（约 1.1 GB）和独立运行时。完成后**切换翻译引擎为「本地模型」并保存**。文件位于 `~/.ivyea-translate/local/`。
 
-> **注意发送范围。** 截图 OCR 在本机运行，识别出的文字交给所选引擎。「详解」单独调用配置的大模型，即使当前翻译走本地也是如此。应用还会检查版本更新。如不希望双击复制触发翻译，可从托盘临时暂停监听，或在设置里关闭。
+</details>
+
+> **本地翻译和网络访问。** 下载模型后仍需手动选「本地模型」并保存。OCR 识别结果和回译文本交给所选引擎。「详解」会另行请求配置的大模型。应用还可能预连接在线服务、检查更新。可从托盘暂停双击复制监听，或在设置中关闭它。
 
 ## 常见问题
 
@@ -123,7 +128,7 @@ QT_QPA_PLATFORM=offscreen python -m pytest tests/ -q
 
 请在 [Issues](https://github.com/Hector-xue/ivyea-translate/issues) 说明系统版本、软件版本、所选引擎与复现步骤。遇到 OCR 或语种识别问题时，优先附上能复现问题的虚构样例。欢迎提交带测试的修复。
 
-[Ivyea 产品目录](https://ivyea.com/) · [Ivyea Note](https://note.ivyea.com/) · [许可协议](LICENSE)
+[Ivyea Note 整理资料](https://note.ivyea.com/) · [日日说 英语练习](https://sayday.ivyea.com/) · [Ivyea 全系列](https://ivyea.com/) · [MIT](LICENSE) © 2026 Ivyea
 
 <details>
 <summary>微信交流与支持作者</summary>
