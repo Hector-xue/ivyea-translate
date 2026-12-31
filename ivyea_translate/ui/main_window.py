@@ -4,15 +4,17 @@ from __future__ import annotations
 import json
 import logging
 import sys
+import threading
 import time
-from pathlib import Path
 from typing import List, Optional
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFormLayout,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -27,10 +29,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import config as cfgmod
 from ..config import Config, LANGUAGES, PROVIDER_PRESETS, STYLES
 from ..llm import LLMError
-from ..translator import TranslateWorker
+from ..translator import TranslateWorker, is_direct_engine
 from . import theme
 from .backdrop import Backdrop
 from .hero import HeroBanner
@@ -161,7 +162,6 @@ class _ThemeChip(QWidget):
         self.thumb.setFixedSize(128, 72)
         self.thumb.setScaledContents(True)
         self.thumb.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        from PySide6.QtGui import QPixmap
 
         path = theme.theme_asset("thumb.jpg", key)
         pm = QPixmap(path) if path else QPixmap()
@@ -180,7 +180,7 @@ class _ThemeChip(QWidget):
     def _swatch(key: str) -> "QPixmap":
         """纯色主题的预览小样：底色 + 一张卡 + 一枚主色药丸，一眼看出是什么调子。"""
         from PySide6.QtCore import QRectF
-        from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPixmap
+        from PySide6.QtGui import QColor, QLinearGradient, QPainter
 
         t = theme.spec(key)
         w, h = 256, 144
@@ -251,6 +251,7 @@ class MainWindow(ShellWindowMixin, QMainWindow):
     # 之前用 QTimer.singleShot(0,...) 在非 Qt 线程启动定时器，回调永不执行，
     # 界面会永远停在"测试中…"
     _test_finished = Signal(str, bool)
+    _health_finished = Signal(dict)
 
     def __init__(self, cfg: Config):
         super().__init__()
@@ -264,6 +265,7 @@ class MainWindow(ShellWindowMixin, QMainWindow):
 
         self.setWindowTitle("Ivyea Translate · 随手即译")
         self._test_finished.connect(self._show_test_result)
+        self._health_finished.connect(self._show_free_health)
 
         # 无边框 + 透明底：系统白色标题栏去掉，窗体圆角与投影由 ShellWindowMixin 自绘
         self._frameless = apply_frameless(self, native_frame=bool(cfg.get("ui.native_frame", False)))
@@ -777,7 +779,8 @@ class MainWindow(ShellWindowMixin, QMainWindow):
             "social": "例如：分享我做了个免费划词翻译小工具，欢迎试用",
             "general": "用母语写下你想表达的内容…",
         }
-        self.email_hint.setText(hints.get(scen, hints["general"]))
+        self._scenario_hint = hints.get(scen, hints["general"])
+        self.email_hint.setText(self._scenario_hint)
         self.email_source.setPlaceholderText(placeholders.get(scen, placeholders["general"]))
         self.email_body_label.setText("正文" if want_subject else "生成结果")
         self.cfg.set("email.scenario", scen)
@@ -827,9 +830,7 @@ class MainWindow(ShellWindowMixin, QMainWindow):
             self._email_worker.cancel()
         from ..free_engine import resolve_engine
 
-        # 引擎跟随全局设置：选了免费引擎（或没配大模型）就走免费引擎直译，
-        # 不再弹"请配置大模型"把整个页签锁死——改写/语气是大模型才有的能力，
-        # 免费引擎下降级为直译并明说，功能本身不能不可用
+        # 仅支持直译的引擎不能接收改写提示词。
         try:
             client = resolve_engine(self.cfg)
         except LLMError as e:
@@ -845,14 +846,14 @@ class MainWindow(ShellWindowMixin, QMainWindow):
         self._reset_email_results()
         self.email_btn.setEnabled(False)
         self.email_btn.setText("生成中…")
-        free = bool(getattr(client, "is_free", False))
-        self._email_free_mode = free
-        if free:
+        self._email_direct_mode = is_direct_engine(client)
+        if self._email_direct_mode:
+            name = "免费翻译引擎" if getattr(client, "is_free", False) else "DeepL 官方 API"
             self.email_hint.setText(
-                "当前为免费翻译引擎：只做直译，不改写、不调语气；"
-                "要母语级改写请到「设置 → 翻译模型」配置大模型")
+                f"{name} 仅支持直译。如需改写和调整语气，请在设置中选择「我的大模型」。")
             self._email_worker = TranslateWorker(client, text, lang, "general", parent=self)
         else:
+            self.email_hint.setText(self._scenario_hint)
             self._email_worker = TranslateWorker(
                 client, text, lang, "general", parent=self,
                 messages=build_compose_messages(text, lang, scen, tone),
@@ -869,7 +870,7 @@ class MainWindow(ShellWindowMixin, QMainWindow):
     def _email_done(self, source: str, full: str, scenario: str) -> None:
         from ..translator import parse_compose_output
 
-        if getattr(self, "_email_free_mode", False):
+        if getattr(self, "_email_direct_mode", False):
             subject, body = "", full.strip()   # 直译没有主题行
         else:
             subject, body = parse_compose_output(full, scenario)
@@ -952,6 +953,12 @@ class MainWindow(ShellWindowMixin, QMainWindow):
             pass
 
     def add_history(self, source: str, result: str, lang: str, style: str) -> None:
+        from ..translation_guard import InvalidTranslation, validate_translation
+
+        try:
+            validate_translation(source, result)
+        except InvalidTranslation:
+            return
         limit = int(self.cfg.get("ui.history_limit", 100))
         self._history.insert(0, {
             "ts": time.strftime("%Y-%m-%d %H:%M"),
@@ -1038,14 +1045,21 @@ class MainWindow(ShellWindowMixin, QMainWindow):
         self.engine_combo.addItem("免费翻译（无需配置，开箱即用）", "free")
         self.engine_combo.addItem("我的大模型", "llm")
         self.engine_combo.addItem("本地模型（离线，需先下载）", "local")
+        self.engine_combo.addItem("DeepL 官方 API（需密钥）", "deepl")
         self._select_combo_data(self.engine_combo, self.cfg.get("translate.engine", "auto"))
-        eng_form.addRow(_row_label("引擎"), _with_hint(
-            self.engine_combo,
-            "免费翻译基于公开翻译接口，无需 API Key 即可直接使用；"
-            "配置大模型可获得更高质量、风格控制与写作改写；"
-            "本地模型断网可用、不出本机。「自动」= 配了 Key 用大模型，否则免费翻译，"
-            "装了本地模型时断网自动兜底。",
-        ))
+        engine_field = _with_hint(self.engine_combo, "")
+        self.engine_hint = engine_field.findChild(QLabel, "FieldHint")
+        eng_form.addRow(_row_label("引擎"), engine_field)
+        self.deepl_key_edit = QLineEdit(self.cfg.get("deepl.api_key", ""))
+        self.deepl_key_edit.setEchoMode(QLineEdit.Password)
+        self.deepl_key_edit.setPlaceholderText("输入 DeepL API Key")
+        deepl_field = _with_hint(
+            self.deepl_key_edit,
+            "自动识别 Free 或 Pro。测试用的示例句也会计入用量。",
+        )
+        eng_form.addRow(_row_label("DeepL 密钥"), deepl_field)
+        free_field = self._build_free_controls()
+        eng_form.addRow(_row_label("免费引擎"), free_field)
         # 自动互译语言对（目标语言选"自动"时在这两者间智能切换）
         pair_row = QHBoxLayout()
         self.primary_lang_combo = QComboBox()
@@ -1061,9 +1075,35 @@ class MainWindow(ShellWindowMixin, QMainWindow):
         pair_row.addWidget(self.secondary_lang_combo, 1)
         eng_form.addRow(_row_label("自动互译语言"), _with_hint(
             pair_row,
-            "目标语言设为「自动」时：选中前者的文本→翻成后者，其余→翻成前者。",
+            "目标语言为「自动」时，左侧语言译为右侧，其余译为左侧。",
         ))
         ec.addLayout(eng_form)
+        test_row = QHBoxLayout()
+        self.test_result = QLabel()
+        self.test_result.setObjectName("Hint")
+        self.test_result.setTextFormat(Qt.PlainText)
+        self.test_result.setWordWrap(True)
+        self.test_result.setMinimumWidth(0)
+        test_row.addWidget(self.test_result, 1)
+        self.test_btn = QPushButton("测试连接")
+        self.test_btn.clicked.connect(self._on_test_connection)
+        test_row.addWidget(self.test_btn)
+        ec.addLayout(test_row)
+
+        def sync_engine_fields():
+            mode = self.engine_combo.currentData()
+            eng_form.setRowVisible(deepl_field, mode == "deepl")
+            eng_form.setRowVisible(free_field, mode in ("auto", "free"))
+            self.engine_hint.setText({
+                "auto": "已配大模型密钥时使用大模型，否则用免费引擎。免费引擎均不可用时，尝试已安装的本地模型。",
+                "free": "仅使用勾选的免费引擎。全部不可用时，尝试已安装的本地模型。",
+                "deepl": "仅在此模式下调用 DeepL 官方 API。",
+                "llm": "请在下方配置翻译模型，可用于翻译、改写及语气调整。",
+                "local": "翻译内容仅在本机处理。首次使用请先下载下方的本地模型。",
+            }[mode])
+
+        self.engine_combo.currentIndexChanged.connect(sync_engine_fields)
+        sync_engine_fields()
         lay.addWidget(eng_card)
 
         # 模型卡
@@ -1107,16 +1147,12 @@ class MainWindow(ShellWindowMixin, QMainWindow):
         self.model_edit.setPlaceholderText("deepseek-chat")
         form.addRow(_row_label("模型名"), self.model_edit)
         mc.addLayout(form)
-
-        test_row = QHBoxLayout()
-        self.test_result = QLabel("")
-        self.test_result.setObjectName("Hint")
-        test_row.addWidget(self.test_result, 1)
-        self.test_btn = QPushButton("测试连接")
-        self.test_btn.clicked.connect(self._on_test_connection)
-        test_row.addWidget(self.test_btn)
-        mc.addLayout(test_row)
         lay.addWidget(model_card)
+
+        for field in (self.deepl_key_edit, self.model_edit, self.base_url_edit, self.api_key_edit):
+            field.textChanged.connect(self._invalidate_test_result)
+        self.engine_combo.currentIndexChanged.connect(self._invalidate_test_result)
+        self.free_priority_combo.currentIndexChanged.connect(self._invalidate_test_result)
 
         lay.addWidget(self._build_local_model_card())
 
@@ -1202,6 +1238,143 @@ class MainWindow(ShellWindowMixin, QMainWindow):
         lay.addLayout(save_row)
         lay.addStretch(1)
         return scroll
+
+    def _build_free_controls(self) -> QWidget:
+        from ..free_engine import FREE_PROVIDERS
+
+        field = QWidget()
+        layout = QVBoxLayout(field)
+        layout.setContentsMargins(0, 0, 0, 0)
+        header = QHBoxLayout()
+        self.free_manage_btn = QPushButton("管理免费引擎")
+        self.free_manage_btn.setCheckable(True)
+        self.free_summary = QLabel()
+        self.free_summary.setObjectName("Hint")
+        self.free_summary.setWordWrap(True)
+        header.addWidget(self.free_manage_btn)
+        header.addWidget(self.free_summary, 1)
+        layout.addLayout(header)
+
+        details = QWidget()
+        grid = QGridLayout(details)
+        grid.setContentsMargins(0, 4, 0, 4)
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(8)
+        grid.setColumnStretch(1, 1)
+        enabled = self.cfg.get("free_engine.enabled", list(FREE_PROVIDERS))
+        self.free_checks, self.free_status = {}, {}
+        for row, (name, title) in enumerate(FREE_PROVIDERS.items()):
+            check = QCheckBox(title)
+            check.setChecked(isinstance(enabled, list) and name in enabled)
+            self.free_checks[name] = check
+            status = QLabel()
+            status.setObjectName("Hint")
+            status.setWordWrap(True)
+            status.setMinimumWidth(0)
+            status.setTextFormat(Qt.PlainText)
+            self.free_status[name] = status
+            grid.addWidget(check, row, 0)
+            grid.addWidget(status, row, 1)
+            check.toggled.connect(self._sync_free_controls)
+
+        self.free_priority_combo = QComboBox()
+        self.free_priority_combo.setAccessibleName("首选免费引擎")
+        self.free_priority_combo.currentIndexChanged.connect(self._update_free_summary)
+        self.free_check_btn = QPushButton("检测已选")
+        self.free_check_btn.clicked.connect(self._check_free_health)
+        row = len(FREE_PROVIDERS)
+        grid.addWidget(QLabel("首选引擎"), row, 0)
+        line = QHBoxLayout()
+        line.setSpacing(8)
+        line.addWidget(self.free_priority_combo, 1)
+        line.addWidget(self.free_check_btn)
+        grid.addLayout(line, row, 1)
+        hint = QLabel("响应慢时会将原文并行发给其他已勾选的引擎。检测只发送固定示例句。")
+        hint.setWordWrap(True)
+        hint.setObjectName("Hint")
+        grid.addWidget(hint, row + 1, 0, 1, 2)
+        layout.addWidget(details)
+        details.hide()
+        self.free_manage_btn.toggled.connect(details.setVisible)
+        self.free_manage_btn.toggled.connect(
+            lambda opened: self.free_manage_btn.setText("收起管理" if opened else "管理免费引擎"))
+        self._sync_free_controls()
+        self._select_combo_data(self.free_priority_combo, self.cfg.get("free_engine.priority", ""))
+        return field
+
+    def _enabled_free_names(self) -> list[str]:
+        return [name for name, check in self.free_checks.items() if check.isChecked()]
+
+    def _sync_free_controls(self) -> None:
+        combo = self.free_priority_combo
+        previous = combo.currentData()
+        combo.clear()
+        combo.addItem("自动择优", "")
+        for name, check in self.free_checks.items():
+            status = self.free_status[name]
+            if check.isChecked():
+                combo.addItem(check.text(), name)
+                if status.text() in ("", "已关闭"):
+                    status.setText("未检测")
+            else:
+                status.setStyleSheet("")
+                status.setText("已关闭")
+        self._select_combo_data(combo, previous)
+        enabled = self._enabled_free_names()
+        combo.setEnabled(bool(enabled))
+        if not enabled:
+            combo.setItemText(0, "未启用")
+        self.free_check_btn.setEnabled(bool(enabled))
+        self._update_free_summary()
+
+    def _update_free_summary(self) -> None:
+        enabled = self._enabled_free_names()
+        if not enabled:
+            text = "已全部关闭，免费翻译需要已安装的本地模型。"
+        elif len(enabled) == 1:
+            text = "仅 " + self.free_checks[enabled[0]].text()
+        else:
+            combo = self.free_priority_combo
+            priority = "优先 " + combo.currentText() if combo.currentData() else "自动择优"
+            text = f"启用 {len(enabled)} 项 · {priority}"
+        self.free_summary.setText(text)
+
+    def _check_free_health(self) -> None:
+        from ..free_engine import free_engine
+
+        names = self._enabled_free_names()
+        if not names or not self.free_check_btn.isEnabled():
+            return
+        self.free_check_btn.setEnabled(False)
+        self.free_check_btn.setText("检测中…")
+        for name, check in self.free_checks.items():
+            check.setEnabled(False)
+            if name in names:
+                self.free_status[name].setStyleSheet("")
+                self.free_status[name].setText("检测中…")
+
+        def run():
+            try:
+                results = free_engine.check_health(names)
+            except Exception as exc:
+                log.warning("免费引擎检测失败（%s）", type(exc).__name__)
+                results = {}
+            self._health_finished.emit(results)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _show_free_health(self, results: dict) -> None:
+        self.free_check_btn.setText("检测已选")
+        self.free_check_btn.setEnabled(bool(self._enabled_free_names()))
+        for name, check in self.free_checks.items():
+            check.setEnabled(True)
+            if check.isChecked():
+                msg = results.get(name) or "检测失败，请重试"
+                if msg == "检测中":
+                    msg = "已有检测进行中，请稍后重试"
+                label = self.free_status[name]
+                label.setStyleSheet(f"color: {theme.OK if msg.startswith('正常') else theme.DANGER};")
+                label.setText(msg)
 
     # ---------- 外观主题 ----------
 
@@ -1610,46 +1783,57 @@ class MainWindow(ShellWindowMixin, QMainWindow):
             self.model_edit.setText(preset["model"])
 
     def _on_test_connection(self) -> None:
-        self._flush_provider_fields()
+        # 只测试面板上的草稿。尤其不能让一次 DeepL 测试将日常翻译切到计费接口。
+        preview = self.cfg.snapshot()
+        self._flush_provider_fields(preview)
+        self._test_obsolete = False
         self.test_btn.setEnabled(False)
+        self.test_result.setStyleSheet("")
         self.test_result.setText("测试中…")
-
-        import threading
 
         from ..free_engine import resolve_engine
 
         def run():
             try:
-                engine = resolve_engine(self.cfg)
+                engine = resolve_engine(preview, for_test=True)
                 reply = engine.test_connection()
-                if getattr(engine, "is_free", False):
-                    msg, ok = reply, True  # 已含"免费引擎可用（…）"
+                if is_direct_engine(engine) or getattr(engine, "is_local", False):
+                    msg, ok = reply, True
                 else:
                     msg, ok = f"连通正常（模型回复：{reply[:30]}）", True
             except LLMError as e:
                 msg, ok = str(e), False
-            except Exception as e:
-                msg, ok = f"测试失败：{e}", False
+            except Exception as exc:
+                log.warning("连接测试失败（%s）", type(exc).__name__)
+                msg, ok = "测试失败，请检查设置和网络后重试。", False
             self._test_finished.emit(msg, ok)
 
         threading.Thread(target=run, daemon=True).start()
 
+    def _invalidate_test_result(self) -> None:
+        self._test_obsolete = True
+        self.test_result.clear()
+
     def _show_test_result(self, msg: str, ok: bool) -> None:
         self.test_btn.setEnabled(True)
-        color = theme.OK if ok else theme.ACCENT
+        if self._test_obsolete:
+            return
+        color = theme.OK if ok else theme.DANGER
         self.test_result.setStyleSheet(f"color: {color};")
         self.test_result.setText(msg)
 
-    def _flush_provider_fields(self) -> None:
-        # 引擎选择也在此落盘：测试连接与保存都会先调用本方法
-        self.cfg.set("translate.engine", self.engine_combo.currentData())
-        self.cfg.set("provider.preset", self.preset_combo.currentData())
-        self.cfg.set("provider.base_url", self.base_url_edit.text().strip())
-        self.cfg.set("provider.api_key", self.api_key_edit.text().strip())
-        self.cfg.set("provider.model", self.model_edit.text().strip())
+    def _flush_provider_fields(self, config: Config) -> None:
+        config.set("translate.engine", self.engine_combo.currentData())
+        config.set("free_engine.enabled", self._enabled_free_names())
+        config.set("free_engine.priority", self.free_priority_combo.currentData())
+        config.set("deepl.api_key", self.deepl_key_edit.text().strip())
+        config.set("provider.preset", self.preset_combo.currentData())
+        config.set("provider.base_url", self.base_url_edit.text().strip())
+        config.set("provider.api_key", self.api_key_edit.text().strip())
+        config.set("provider.model", self.model_edit.text().strip())
 
     def _on_save_settings(self) -> None:
-        self._flush_provider_fields()
+        self._flush_provider_fields(self.cfg)
         self.cfg.set("hotkeys.screenshot_translate", self.hk_shot_edit.text().strip())
         self.cfg.set("hotkeys.screenshot_inplace", self.hk_inplace_edit.text().strip())
         self.cfg.set("double_copy.enabled", self.dblcopy_check.isChecked())

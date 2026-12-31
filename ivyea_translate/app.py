@@ -59,8 +59,9 @@ class TranslateApp(QApplication):
         self.setStyleSheet(theme.app_qss())
         self.setWindowIcon(_make_icon())
 
-        # 恢复上次命中的免费翻译端点，避免本次首译又从 DeepL 慢重试
+        # 按已启用的来源恢复上次成功的选择
         from .free_engine import free_engine
+        free_engine.configure(self.cfg)
         free_engine.preferred = self.cfg.get("free_engine.preferred") or None
 
         # 划词翻译触发：Ctrl+C+C（文本已在剪贴板，零注入最可靠）
@@ -170,7 +171,7 @@ class TranslateApp(QApplication):
             if mode == "local" and installed_model() is not None:
                 chosen = self.cfg.get("local_model.model") or ""
                 local_server.start(chosen if chosen and model_ready(chosen) else None)
-            elif mode in ("free", "llm"):
+            elif mode in ("free", "llm", "deepl"):
                 local_server.stop()
         except Exception as e:
             log.warning("本地模型服务处理失败：%s", e)
@@ -195,12 +196,15 @@ class TranslateApp(QApplication):
 
     def _prewarm_engines(self) -> None:
         """预热翻译端点的 TLS 连接：首次翻译不付握手税（不发正式请求、不耗 token）。"""
-        from .free_engine import prewarm_async as free_prewarm
+        from .free_engine import free_engine, prewarm_async as free_prewarm, uses_free_engine
         from .llm import prewarm_async as llm_prewarm
 
-        if (self.cfg.get("provider.api_key") or "").strip():
+        free_engine.configure(self.cfg)
+        if uses_free_engine(self.cfg):
+            free_prewarm()
+        elif self.cfg.get("translate.engine", "auto") in ("llm", "auto") and (
+                self.cfg.get("provider.api_key") or "").strip():
             llm_prewarm((self.cfg.get("provider.base_url") or "").strip())
-        free_prewarm()
 
     def _toggle_pause(self, paused: bool) -> None:
         """临时暂停/恢复"Ctrl+C+C"监听（仅本次运行，不写配置）。"""
@@ -640,9 +644,8 @@ class TranslateApp(QApplication):
         # 记住本次命中的免费端点，下次启动优先用
         try:
             from .free_engine import free_engine
-            if free_engine.preferred:
-                self.cfg.set("free_engine.preferred", free_engine.preferred)
-                self.cfg.save()
+            self.cfg.set("free_engine.preferred", free_engine.preferred or "")
+            self.cfg.save()
         except Exception:
             pass
         self.quit()
@@ -674,6 +677,9 @@ def _setup_logging() -> None:
         )
     except OSError:
         logging.basicConfig(level=logging.INFO)
+
+    # httpx 的 INFO 会记录带待译原文的完整 Google 请求地址。
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
     def excepthook(exc_type, exc, tb):
         logging.getLogger("uncaught").error("未捕获异常", exc_info=(exc_type, exc, tb))

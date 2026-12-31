@@ -1,24 +1,11 @@
-"""内置免费翻译引擎：无需任何 Key，开箱即用。
+"""无需密钥的多源翻译。用户决定可用范围，只有通过校验的译文能赢得并发请求。
 
-内置四个公开端点，按质量排序并带熔断回退（不同网络环境各有可用的）：
-  1. DeepL（keyless jsonrpc）——质量最好，但对数据中心 IP 限流较凶（首个请求常成功，
-     随后 429）。故作"有则更好"的首选，失败即进入冷却，不拖慢后续翻译。
-  2. Google gtx（translate.googleapis.com）——无 token，纯 GET，最稳；国内直连不通。
-  3. 腾讯交互翻译 TranSmart（transmart.qq.com）——国内直连、质量好、支持全部目标语言。
-  4. 必应网页接口（bing.com）——2026-09 实测对本机 IP 返回 401，留作最后兜底。
-
-对冲发请求（v0.35.0）：曾经是严格串行——首选端点被墙就要先等满 6 秒超时才轮到
-下一个，用户只看到"翻译中"转圈。现在首选先发，HEDGE_STAGGER_S 内没回来就并行
-再发下一个，谁先成功用谁，其余结果丢弃。DeepL 限流凶，只当首发、绝不当对冲补位。
-
-FreeEngine 记住上次成功端点优先用；失败端点进入冷却期排到最后；全部冷却时仍兜底重试。
-免费引擎不支持"风格"（美式/正式等），风格仅大模型引擎生效。
+首次请求较慢时并行补发下一个来源。失败端点独立暂停，到期只允许一次样句
+探测，通过后再接收原文。后台健康检测只发送固定例句，不消耗大模型或 DeepL 额度。
 """
 from __future__ import annotations
 
-import json
 import logging
-import random
 import re
 import threading
 import time
@@ -28,7 +15,9 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import httpx
 
+from .config import FREE_PROVIDERS
 from .llm import LLMError
+from .translation_guard import PROBE_TEXT, InvalidTranslation, validate_probe, validate_translation
 
 log = logging.getLogger(__name__)
 
@@ -36,18 +25,10 @@ _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
        "(KHTML, like Gecko) Chrome/126.0 Safari/537.36")
 
 MAX_CHUNK = 900          # 单次请求字符上限
-COOLDOWN_S = 600         # 端点失败后的冷却时长（秒）
-TIMEOUT_S = 6.0          # 通用端点超时：15s 太久——被墙的端点（国内 Google）会把
-                         # 整条回退链拖成半分钟，用户只看到"翻译中"卡死
-HEDGE_STAGGER_S = 0.35   # 首选端点这么久没回来就并行补发下一个（热连接一般 50-300ms 返回）
-NO_HEDGE = {"deepl"}     # 只当首发、不当对冲补位的端点（限流凶，多发一次就是多一次 429）
+COOLDOWN_S = 600         # 最长暂停 10 分钟
+TIMEOUT_S = 6.0
+HEDGE_STAGGER_S = 0.35   # 慢请求并行补发下一家
 
-# 应用语言码 -> 各服务语言码
-DEEPL_LANG: Dict[str, str] = {
-    "zh-CN": "ZH", "en": "EN", "ja": "JA", "ko": "KO", "fr": "FR",
-    "de": "DE", "es": "ES", "ru": "RU", "pt": "PT", "it": "IT",
-    # DeepL 不支持 zh-TW/ar/vi/th 或支持不稳，留给 Google/Bing
-}
 GOOGLE_LANG: Dict[str, str] = {
     "zh-CN": "zh-CN", "zh-TW": "zh-TW", "en": "en", "ja": "ja", "ko": "ko",
     "fr": "fr", "de": "de", "es": "es", "ru": "ru", "pt": "pt", "it": "it",
@@ -95,8 +76,7 @@ def _client() -> httpx.Client:
 # 持久连接（keep-alive）：每次翻译新建 Client = 每次都重走 TCP+TLS 握手，
 # 对境外端点 100-400ms，短文本场景握手比翻译本身还贵。httpx.Client 线程安全。
 _client_lock = threading.Lock()
-_shared: Optional[httpx.Client] = None      # Google 等通用端点
-_deepl_cli: Optional[httpx.Client] = None   # DeepL 单独超时 4s
+_shared: Optional[httpx.Client] = None
 
 
 def _shared_client() -> httpx.Client:
@@ -107,16 +87,7 @@ def _shared_client() -> httpx.Client:
         return _shared
 
 
-def _deepl_client() -> httpx.Client:
-    global _deepl_cli
-    with _client_lock:
-        if _deepl_cli is None or _deepl_cli.is_closed:
-            _deepl_cli = httpx.Client(timeout=4.0, headers={"User-Agent": _UA})
-        return _deepl_cli
-
-
 _PREWARM_URLS = {
-    "deepl": "https://www2.deepl.com",
     "google": "https://translate.googleapis.com",
     "transmart": "https://transmart.qq.com",
     "bing": "https://www.bing.com",
@@ -139,61 +110,26 @@ def prewarm_async(force: bool = False) -> None:
     _last_prewarm = now
 
     def run():
-        name = free_engine.preferred or "google"
-        url = _PREWARM_URLS.get(name, _PREWARM_URLS["google"])
+        name = free_engine.prewarm_provider()
+        if name not in _PREWARM_URLS:
+            return
         try:
-            client = _deepl_client() if name == "deepl" else _shared_client()
-            client.get(url, timeout=4.0)
-            log.info("免费引擎预热完成：%s", name)
-        except Exception as e:
-            log.info("免费引擎预热失败（不影响使用）：%s", e)
+            _shared_client().get(_PREWARM_URLS[name], timeout=4.0)
+        except Exception as exc:
+            log.debug("免费引擎预热失败 %s %s", name, type(exc).__name__)
 
     threading.Thread(target=run, daemon=True).start()
 
 
-# ---------- DeepL（keyless jsonrpc，best-effort） ----------
+def _parallel_chunks(chunks: List[str], translate: Callable[[str], str]) -> str:
+    def checked(chunk):
+        return validate_translation(chunk, translate(chunk)) if chunk.strip() else chunk
 
-def _deepl_translate(text: str, target_language: str) -> str:
-    to_lang = DEEPL_LANG.get(target_language)
-    if not to_lang:
-        raise LLMError(f"DeepL 不支持目标语言 {target_language}")
-    c = _deepl_client()
-    # DeepL 限流凶，分块保持串行，别并发触发 429
-    out = [_deepl_chunk(c, chunk, to_lang) for chunk in split_for_translate(text)]
-    return "\n".join(out) if len(out) > 1 else out[0]
-
-
-def _deepl_chunk(client: httpx.Client, text: str, to_lang: str) -> str:
-    ts = int(time.time() * 1000)
-    i_count = text.count("i") + 1
-    ts = ts - (ts % i_count) + i_count  # 模仿浏览器：时间戳整除 i 计数
-    rid = random.randint(1_000_000, 9_999_999) * 1000
-    payload = {
-        "jsonrpc": "2.0", "method": "LMT_handle_texts", "id": rid,
-        "params": {
-            "texts": [{"text": text, "requestAlternatives": 0}],
-            "splitting": "newlines",
-            "lang": {"source_lang_user_selected": "auto", "target_lang": to_lang},
-            "timestamp": ts,
-            "commonJobParams": {"wasSpoken": False, "transcribe_as": ""},
-        },
-    }
-    body = json.dumps(payload, ensure_ascii=False)
-    spacing = '"method" : "' if ((rid + 5) % 29 == 0 or (rid + 3) % 13 == 0) else '"method": "'
-    body = body.replace('"method":"', spacing, 1)
-    resp = client.post(
-        "https://www2.deepl.com/jsonrpc",
-        content=body.encode("utf-8"),
-        headers={"Content-Type": "application/json",
-                 "Referer": "https://www.deepl.com/", "Origin": "https://www.deepl.com"},
-    )
-    if resp.status_code == 429:
-        raise LLMError("DeepL 限流")
-    resp.raise_for_status()
-    data = resp.json()
-    if "result" not in data:
-        raise LLMError("DeepL 返回异常")
-    return "".join(t["text"] for t in data["result"]["texts"])
+    if len(chunks) == 1:
+        return checked(chunks[0])
+    # 不等到拼接后才检查空结果，任何一块失败都交由下一个来源重新翻译整段。
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        return "\n".join(pool.map(checked, chunks))
 
 
 # ---------- Google gtx ----------
@@ -202,14 +138,7 @@ def _google_translate(text: str, target_language: str) -> str:
     to_lang = GOOGLE_LANG.get(target_language, target_language)
     c = _shared_client()
     chunks = split_for_translate(text)
-    if len(chunks) == 1:
-        return _google_chunk(c, chunks[0], to_lang)
-    # 块间无依赖：并行发省掉串行往返（并发 2 保守，Google gtx 扛得住）
-    from concurrent.futures import ThreadPoolExecutor
-
-    with ThreadPoolExecutor(max_workers=2) as ex:
-        out = list(ex.map(lambda ch: _google_chunk(c, ch, to_lang), chunks))
-    return "\n".join(out)
+    return _parallel_chunks(chunks, lambda ch: _google_chunk(c, ch, to_lang))
 
 
 def _google_chunk(client: httpx.Client, text: str, to_lang: str) -> str:
@@ -219,9 +148,18 @@ def _google_chunk(client: httpx.Client, text: str, to_lang: str) -> str:
     )
     resp.raise_for_status()
     data = resp.json()
-    if not data or not data[0]:
-        return ""
-    return "".join(seg[0] for seg in data[0] if seg and seg[0])
+    if not isinstance(data, list) or not data or not isinstance(data[0], list) or not data[0]:
+        raise InvalidTranslation("翻译服务返回空结果")
+    parts = []
+    for seg in data[0]:
+        if not isinstance(seg, list) or not seg or not isinstance(seg[0], str):
+            raise InvalidTranslation("翻译分段格式异常")
+        # Google 的响应按句分段。每句单独回传错误时也要拒绝整单。
+        source = seg[1] if len(seg) > 1 and isinstance(seg[1], str) else text
+        if source.strip() or seg[0].strip():
+            validate_translation(source, seg[0])
+        parts.append(seg[0])
+    return "".join(parts)
 
 
 # ---------- 腾讯交互翻译 TranSmart ----------
@@ -237,13 +175,7 @@ def _transmart_translate(text: str, target_language: str) -> str:
         raise LLMError(f"TranSmart 不支持目标语言 {target_language}")
     c = _shared_client()
     chunks = split_for_translate(text)
-    if len(chunks) == 1:
-        return _transmart_chunk(c, chunks[0], to_lang)
-    from concurrent.futures import ThreadPoolExecutor as _Pool
-
-    with _Pool(max_workers=2) as ex:
-        out = list(ex.map(lambda ch: _transmart_chunk(c, ch, to_lang), chunks))
-    return "\n".join(out)
+    return _parallel_chunks(chunks, lambda ch: _transmart_chunk(c, ch, to_lang))
 
 
 def _transmart_chunk(client: httpx.Client, text: str, to_lang: str) -> str:
@@ -264,10 +196,13 @@ def _transmart_chunk(client: httpx.Client, text: str, to_lang: str) -> str:
     data = resp.json()
     header = data.get("header") or {}
     if header.get("ret_code") != "succ":
-        raise LLMError(f"TranSmart 返回异常：{data.get('message') or header.get('ret_code')}")
+        raise LLMError("腾讯翻译暂不可用")
     out = data.get("auto_translation") or []
-    if len(out) != len(lines):
+    if not isinstance(out, list) or len(out) != len(lines):
         raise LLMError("TranSmart 返回段数不匹配")
+    for source, result in zip(lines, out):
+        if source.strip() or (isinstance(result, str) and result.strip()):
+            validate_translation(source, result)
     return "\n".join(out)
 
 
@@ -323,8 +258,8 @@ class _BingSession:
         data = resp.json()
         if isinstance(data, dict) and data.get("statusCode"):
             self.token = None
-            raise LLMError("必应票据失效")
-        return data[0]["translations"][0]["text"]
+            raise InvalidTranslation("必应翻译暂不可用")
+        return validate_translation(text, data[0]["translations"][0]["text"])
 
 
 _bing = _BingSession()
@@ -334,18 +269,21 @@ def _bing_translate(text: str, target_language: str) -> str:
     to_lang = BING_LANG.get(target_language, target_language)
     out = []
     for chunk in split_for_translate(text):
+        if not chunk.strip():
+            out.append(chunk)
+            continue
         try:
             out.append(_bing.chunk(chunk, to_lang))
-        except (httpx.HTTPStatusError, LLMError):
-            _bing.token = None
-            out.append(_bing.chunk(chunk, to_lang))  # 刷会话重试一次
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 401:
+                _bing.token = None
+            raise
     return "\n".join(out) if len(out) > 1 else out[0]
 
 
 # ---------- 组合引擎（质量排序 + 熔断回退） ----------
 
 _ENGINES: List[Tuple[str, Callable[[str, str], str]]] = [
-    ("deepl", _deepl_translate),
     ("google", _google_translate),
     ("transmart", _transmart_translate),
     ("bing", _bing_translate),
@@ -356,129 +294,211 @@ _ENGINES: List[Tuple[str, Callable[[str, str], str]]] = [
 _hedge_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="free-hedge")
 
 
-class FreeEngine:
-    """多端点自动回退。首选上次成功端点；失败端点冷却期内跳过。
+class _Unavailable(LLMError):
+    """来源已暂停、已被关闭或已有请求在探测，不重复计作失败。"""
 
-    锁只护 preferred/cooldown 状态，**绝不罩网络请求**（v0.26.2 教训）：曾用一把
-    全局锁罩住整条回退链，一个被墙端点卡在超时里就攥锁半分钟，弹窗被点关后
-    僵尸请求还抱着锁，用户后续所有翻译排在锁后面干等——表现为"翻译中"卡死、
-    结果在旧请求超时的瞬间突然蹦出。
-    """
+
+class FreeEngine:
+    """共享来源状态。锁只保护调度，不在网络访问期间持有。"""
 
     is_free = True
 
     def __init__(self):
         self._state_lock = threading.Lock()
+        self._enabled = tuple(name for name, _ in _ENGINES)
+        self._priority = ""
         self._preferred: Optional[str] = None
-        self._cooldown: Dict[str, float] = {}  # name -> 冷却结束时间戳
+        self._cooldown: Dict[str, float] = {}
+        self._failures: Dict[str, int] = {}
+        self._probing: set[str] = set()
+        self._generation: Dict[str, int] = {}
+
+    def configure(self, cfg) -> None:
+        enabled = cfg.get("free_engine.enabled", list(FREE_PROVIDERS))
+        priority = cfg.get("free_engine.priority", "")
+        with self._state_lock:
+            self._enabled = tuple(name for name, _ in _ENGINES
+                                  if isinstance(enabled, list) and name in enabled)
+            self._priority = priority if priority in self._enabled else ""
+            if self._preferred not in self._enabled:
+                self._preferred = None
+
+    @property
+    def cache_scope(self):
+        with self._state_lock:
+            return ("free", self._enabled, self._priority)
 
     @property
     def preferred(self) -> Optional[str]:
-        return self._preferred
+        with self._state_lock:
+            return self._preferred
 
     @preferred.setter
     def preferred(self, value: Optional[str]) -> None:
-        # 只接受已知端点名
-        self._preferred = value if value in {n for n, _ in _ENGINES} else None
+        with self._state_lock:
+            self._preferred = value if value in self._enabled else None
 
-    def _order(self, now: float) -> List[Tuple[str, Callable]]:
-        # 冷却中的端点排到最后（而非彻底剔除），保证全部冷却时仍有兜底
-        def keyfn(item):
-            name = item[0]
-            cooling = self._cooldown.get(name, 0) > now
-            return (cooling, name != self._preferred)
-        return sorted(_ENGINES, key=keyfn)
+    def _order(self, now: float, target: str = "") -> list:
+        # 不支持某个语种不代表整个来源故障。
+        eligible = [(name, fn) for name, fn in _ENGINES
+                    if name in self._enabled and self._cooldown.get(name, 0) <= now
+                    and (name != "transmart" or not target or target in TRANSMART_LANG)]
+        return sorted(eligible, key=lambda x: (x[0] != self._priority, x[0] != self._preferred))
+
+    def prewarm_provider(self) -> Optional[str]:
+        with self._state_lock:
+            for name, _ in self._order(time.monotonic()):
+                if name not in self._cooldown:
+                    return name
+        return None
+
+    def _request(self, name, fn, text: str, target: str, *, probe=False,
+                 abandoned: Optional[threading.Event] = None) -> str:
+        """包含探测和校验，慢请求即使落败也会记录错误，不会改写首选。"""
+        with self._state_lock:
+            if not probe and (name not in self._enabled or
+                              self._cooldown.get(name, 0) > time.monotonic()):
+                raise _Unavailable("已暂停")
+            recovering = name in self._cooldown
+            if probe or recovering:
+                if name in self._probing:
+                    raise _Unavailable("检测中")
+                self._probing.add(name)
+            generation = self._generation.get(name, 0)
+
+        try:
+            if probe or recovering:
+                result = validate_probe(fn(PROBE_TEXT, "zh-CN"))
+            if not probe:
+                # 恢复探测期间，其他来源可能已经胜出，用户也可能已经取消。
+                if abandoned is not None and abandoned.is_set():
+                    raise _Unavailable("请求已结束")
+                if recovering:
+                    with self._state_lock:
+                        if name not in self._enabled:
+                            raise _Unavailable("已关闭")
+                result = validate_translation(text, fn(text, target))
+        except _Unavailable:
+            raise
+        except Exception as exc:
+            # 同一批并发翻译的失败只记一次。禁止把原文、带 q 的请求网址写入日志。
+            with self._state_lock:
+                if self._generation.get(name, 0) == generation:
+                    self._generation[name] = generation + 1
+                    n = self._failures.get(name, 0) + 1
+                    self._failures[name] = n
+                    status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else 0
+                    delay = (COOLDOWN_S if isinstance(exc, InvalidTranslation) or status == 429
+                             else min(COOLDOWN_S, 20 * 2 ** min(n - 1, 5)))
+                    self._cooldown[name] = time.monotonic() + delay
+                    if self._preferred == name:
+                        self._preferred = None
+                    log.info("免费来源 %s 暂停 %ds（%s）", name, delay, type(exc).__name__)
+            raise
+        else:
+            with self._state_lock:
+                if self._generation.get(name, 0) == generation:
+                    self._failures.pop(name, None)
+                    self._cooldown.pop(name, None)
+            return result
+        finally:
+            if probe or recovering:
+                with self._state_lock:
+                    self._probing.discard(name)
+
+    def check_health(self, names: List[str]) -> Dict[str, str]:
+        """只测设置中明确勾选的来源。手动检测可提前解除暂停。"""
+        def check(name, fn):
+            start = time.monotonic()
+            try:
+                self._request(name, fn, "", "", probe=True)
+            except _Unavailable:
+                return "检测中"
+            except Exception as exc:
+                if isinstance(exc, InvalidTranslation):
+                    reason = "译文异常"
+                elif isinstance(exc, httpx.TimeoutException):
+                    reason = "超时"
+                elif isinstance(exc, httpx.HTTPStatusError):
+                    reason = f"HTTP {exc.response.status_code}"
+                elif isinstance(exc, httpx.ConnectError):
+                    reason = "连接失败"
+                else:
+                    reason = "请求失败"
+                with self._state_lock:
+                    seconds = max(1, round(self._cooldown.get(name, 0) - time.monotonic()))
+                return f"{reason}，暂停 {seconds} 秒"
+            return f"正常 · {round((time.monotonic() - start) * 1000)} ms"
+
+        tasks = {n: _hedge_pool.submit(check, n, fn) for n, fn in _ENGINES if n in names}
+        return {name: fut.result() for name, fut in tasks.items()}
 
     def translate(self, text: str, target_language: str,
                   should_abort: Optional[Callable[[], bool]] = None,
                   stagger_s: float = HEDGE_STAGGER_S) -> str:
-        """翻译；首选端点先发，stagger_s 内没回来就并行补发下一个，谁先成功用谁。
+        return self._race(text, target_language, should_abort, stagger_s)[0]
 
-        should_abort 返回 True 时在下一次"发请求"的边界放弃（弹窗已被关，没必要
-        把整条链跑完再占着网络）。NO_HEDGE 里的端点（DeepL）只在没有请求在飞时
-        才发——它限流凶，不能拿来对冲。
-        """
+    def _race(self, text, target, should_abort, stagger_s, *, probe=False):
         if not text.strip():
-            return ""
+            return "", ""
         with self._state_lock:
-            pending = self._order(time.time())
-        running: Dict[Future, Tuple[str, float]] = {}
-        errors: List[str] = []
+            if not self._enabled:
+                raise LLMError("未启用免费来源，请在设置中选择翻译来源或安装本地模型")
+            pending = self._order(time.monotonic(), target)
+            if probe:
+                # 主动测试可重试暂停的来源，但不会越过禁用设置。
+                pending += [(n, fn) for n, fn in _ENGINES
+                            if n in self._enabled and (n, fn) not in pending]
+        abandoned = threading.Event()
+        running: Dict[Future, str] = {}
         next_launch_at = 0.0
-
-        def record_failure(name: str, t0: float, exc: BaseException) -> None:
-            with self._state_lock:
-                self._cooldown[name] = time.time() + COOLDOWN_S
-            errors.append(f"{name}:{exc.__class__.__name__}")
-            log.info("免费引擎 %s 失败（%.1fs，冷却 %ds）：%s",
-                     name, time.monotonic() - t0, COOLDOWN_S, exc)
-
-        while True:
-            now = time.monotonic()
-            can_launch = bool(pending) and (
-                not running or (now >= next_launch_at and pending[0][0] not in NO_HEDGE))
-            if can_launch:
-                if should_abort is not None and should_abort():
+        try:
+            while pending or running:
+                if should_abort and should_abort():
                     raise LLMError("已取消")
-                name, fn = pending.pop(0)
-                fut = _hedge_pool.submit(fn, text, target_language)
-                running[fut] = (name, now)
-                next_launch_at = now + stagger_s
-                if running and len(running) > 1:
-                    log.info("免费引擎对冲：%s 未在 %.2fs 内返回，补发 %s",
-                             "/".join(n for n, _ in running.values() if n != name),
-                             stagger_s, name)
-                continue
-            if not running:
-                break
-            # 有请求在飞：等到它回来，或到了该补发下一个的时刻；期间每 0.25s 看一眼取消
-            if pending and pending[0][0] not in NO_HEDGE:
-                timeout = max(0.0, next_launch_at - now)
-            else:
-                timeout = 0.25
-            done, _ = wait(list(running), timeout=min(timeout, 0.25) if timeout else 0,
-                           return_when=FIRST_COMPLETED)
-            if not done and should_abort is not None and should_abort():
-                # 弹窗已关：在飞的请求跑完就丢，不再补发
-                raise LLMError("已取消")
-            for fut in done:
-                name, t0 = running.pop(fut)
-                try:
-                    result = fut.result()
-                    if not result.strip():
-                        raise LLMError("空结果")
-                except Exception as e:
-                    record_failure(name, t0, e)
-                    continue
-                with self._state_lock:
-                    self._preferred = name
-                    self._cooldown.pop(name, None)
-                log.info("免费引擎命中：%s（%.2fs）", name, time.monotonic() - t0)
-                # 还在飞的对冲请求：成功就算了，失败照常记冷却，别让坏端点下次又当首发
-                for other, (oname, ot0) in running.items():
-                    other.add_done_callback(
-                        lambda f, n=oname, t=ot0: (
-                            record_failure(n, t, f.exception()) if f.exception() else None))
-                return result
-        raise LLMError("免费翻译暂不可用（" + " ".join(errors) + "），可在设置里配置大模型")
+                now = time.monotonic()
+                if pending and (not running or now >= next_launch_at):
+                    name, fn = pending.pop(0)
+                    fut = _hedge_pool.submit(self._request, name, fn, text, target,
+                                             probe=probe, abandoned=abandoned)
+                    running[fut] = name
+                    next_launch_at = now + stagger_s
+                timeout = min(0.25, max(0.0, next_launch_at - now)) if pending else 0.25
+                done, _ = wait(running, timeout=timeout, return_when=FIRST_COMPLETED)
+                for fut in done:
+                    name = running.pop(fut)
+                    try:
+                        result = fut.result()
+                    except Exception:
+                        continue
+                    if should_abort and should_abort():
+                        raise LLMError("已取消")
+                    with self._state_lock:
+                        if name not in self._enabled:
+                            continue
+                        if not probe and name not in self._cooldown:
+                            self._preferred = name
+                    log.info("免费来源%s成功 %s", "检测" if probe else "翻译", name)
+                    return result, name
+        finally:
+            abandoned.set()
+            # 已在执行的任务仍校验结果，尚未出队的任务不必再发送原文。
+            for fut in running:
+                fut.cancel()
+        if should_abort and should_abort():
+            raise LLMError("已取消")
+        raise LLMError("所选免费来源暂不可用或不支持目标语言，请在设置中检测来源或使用本地模型")
 
     def test_connection(self) -> str:
-        r = self.translate("hello", "zh-CN")
-        if not r.strip():
-            raise LLMError("免费引擎返回空")
-        return f"免费引擎可用（{self._preferred}）"
+        _, name = self._race(PROBE_TEXT, "zh-CN", None, HEDGE_STAGGER_S, probe=True)
+        return f"免费翻译正常（{FREE_PROVIDERS.get(name, name)}）"
 
 
 free_engine = FreeEngine()
 
 
 class OfflineFallbackEngine:
-    """免费引擎 + 本地模型离线兜底（「自动」档、已下载本地模型时用）。
-
-    在线时一切照旧走免费引擎（快、热连接秒回）；免费引擎整条链都失败（断网/
-    全被墙）才落到本地模型。对外仍是 is_free 接口（translate 一次返回），弹窗/原位/
-    主窗不用区分。
-    """
+    """已安装离线模型时，免费来源全部不可用才启动本地服务。"""
 
     is_free = True
 
@@ -490,63 +510,57 @@ class OfflineFallbackEngine:
     def preferred(self):
         return self._free.preferred
 
+    @property
+    def cache_scope(self):
+        return ("with-local", self._free.cache_scope)
+
     def translate(self, text: str, target_language: str,
                   should_abort: Optional[Callable[[], bool]] = None) -> str:
         try:
             return self._free.translate(text, target_language, should_abort=should_abort)
         except LLMError as e:
-            if "已取消" in str(e):
-                raise
-            log.info("免费引擎不可用，切本地模型兜底：%s", e)
+            if "已取消" in str(e) or (should_abort and should_abort()):
+                raise LLMError("已取消") from None
         from .translator import build_local_messages
 
+        log.info("免费翻译不可用，使用本地模型")
         client = self._local_factory()
-        return client.chat(build_local_messages(text, target_language, "general"))
+        if should_abort and should_abort():
+            raise LLMError("已取消")
+        result = client.chat(build_local_messages(text, target_language, "general"))
+        return validate_translation(text, result)
 
     def test_connection(self) -> str:
         return self._free.test_connection()
 
 
-def resolve_engine(cfg):
-    """按配置解析翻译引擎。
-
-    translate.engine: auto(默认) / free / llm / local
-     - auto ：配置了 API Key 用大模型；否则免费引擎，已下载本地模型时断网自动兜底
-     - free ：始终免费引擎
-     - llm  ：始终大模型（未配置时报友好错误）
-     - local：始终本地离线模型（未下载时报友好错误）
-    """
+def resolve_engine(cfg, *, for_test=False):
+    """官方 DeepL 只接受显式选择。连接测试不修改工作中的引擎，也不掩盖在线故障。"""
     from .llm import client_from_config
 
     mode = cfg.get("translate.engine", "auto")
-    if mode == "free":
-        return free_engine
-    if mode == "llm":
-        return client_from_config(cfg)
+    if mode == "deepl":
+        from .deepl_api import DeepLClient
+        return DeepLClient(cfg.get("deepl.api_key") or "")
     if mode == "local":
         from .local_model import local_client
-
         return local_client()
-    api_key = (cfg.get("provider.api_key") or "").strip()
-    if api_key:
+    if not uses_free_engine(cfg):
         return client_from_config(cfg)
-    from .local_model import installed_model, local_client
 
-    if installed_model() is not None:
-        return OfflineFallbackEngine(free_engine, local_client)
-    return free_engine
+    engine = FreeEngine() if for_test else free_engine
+    engine.configure(cfg)
+    if not for_test:
+        from .local_model import installed_model, local_client
+        if installed_model() is not None:
+            return OfflineFallbackEngine(engine, local_client)
+    return engine
 
 
 def uses_free_engine(cfg) -> bool:
-    """当前配置下这次翻译会不会走免费引擎（纯谓词，可单测）。
-
-    界面上要按引擎给提示（免费引擎超过 MAX_CHUNK 会分段），但不能为了问一句
-    就去调 resolve_engine：那会真的构造一个 LLM 客户端，llm 模式没配 Key 时还
-    直接抛 LLMError。判定条件必须和上面 resolve_engine 保持一致，改一处要改两处。
-    """
     mode = cfg.get("translate.engine", "auto")
     if mode == "free":
         return True
-    if mode in ("llm", "local"):
+    if mode in ("llm", "local", "deepl"):
         return False
     return not (cfg.get("provider.api_key") or "").strip()

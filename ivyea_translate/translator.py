@@ -6,29 +6,52 @@ TranslateWorker 是 QThread 包装：流式增量经信号发给 UI 线程。
 from __future__ import annotations
 
 from collections import OrderedDict
+from threading import Lock
 from typing import Dict, List, Optional, Tuple
 
 from PySide6.QtCore import QObject, QThread, Signal
 
 from .llm import LLMClient, LLMError
+from .translation_guard import InvalidTranslation, validate_translation
+
+
+def is_direct_engine(client) -> bool:
+    """直译引擎按句收发，不接受大模型写作指令。"""
+    return bool(getattr(client, "is_free", False) or getattr(client, "is_direct", False))
+
 
 # 翻译结果缓存（内存 LRU）：同一段文字重复翻译秒出、少发一次请求
 _CACHE: "OrderedDict[Tuple, str]" = OrderedDict()
 _CACHE_MAX = 300
 
 
+_cache_lock = Lock()
+
+
 def cache_get(key: Tuple) -> Optional[str]:
-    if key in _CACHE:
+    with _cache_lock:
+        if key not in _CACHE:
+            return None
+        try:
+            result = validate_translation(key[-1], _CACHE[key])
+        except InvalidTranslation:
+            del _CACHE[key]
+            return None
         _CACHE.move_to_end(key)
-        return _CACHE[key]
-    return None
+        return result
 
 
 def cache_put(key: Tuple, value: str) -> None:
-    _CACHE[key] = value
-    _CACHE.move_to_end(key)
-    while len(_CACHE) > _CACHE_MAX:
-        _CACHE.popitem(last=False)
+    try:
+        validate_translation(key[-1], value)
+    except InvalidTranslation:
+        return
+    with _cache_lock:
+        _CACHE[key] = value
+        _CACHE.move_to_end(key)
+        while len(_CACHE) > _CACHE_MAX:
+            _CACHE.popitem(last=False)
+
 
 # prompt 内用英文语言名，模型遵循度最好
 LANGUAGE_NAMES: Dict[str, str] = {
@@ -207,7 +230,7 @@ def build_messages(text: str, target_language: str, style: str) -> List[Dict[str
 
 def cache_key_for(client, target_language: str, style: str, text: str) -> Tuple:
     """翻译缓存键：引擎身份 + 目标语言 + 风格 + 原文（弹窗/原位/主窗共用）。"""
-    eng = "free" if getattr(client, "is_free", False) else \
+    eng = getattr(client, "cache_scope", "free") if getattr(client, "is_free", False) else \
         f"{getattr(client, 'base_url', '')}|{getattr(client, 'model', '')}"
     return (eng, target_language, style, text)
 
@@ -271,7 +294,7 @@ class ParagraphTranslator(QObject):
         if self._cancelled:
             return
         try:
-            if getattr(self._client, "is_free", False):
+            if is_direct_engine(self._client):
                 result = self._client.translate(
                     text, self._target, should_abort=lambda: self._cancelled)
             else:
@@ -283,6 +306,7 @@ class ParagraphTranslator(QObject):
                     parts.append(piece)
                     self.chunk.emit(idx, piece)
                 result = "".join(parts)
+            validate_translation(text, result)
         except LLMError as e:
             if not self._cancelled:
                 self.failed.emit(idx, str(e))
@@ -366,13 +390,14 @@ class BlockTranslateWorker(QThread):
         if self._cancelled:
             return
         try:
-            if getattr(self._client, "is_free", False):
+            if is_direct_engine(self._client):
                 result = self._client.translate(
                     text, self._target_language,
                     should_abort=lambda: self._cancelled)
             else:
                 messages = messages_for(self._client, text, self._target_language, self._style)
                 result = "".join(self._client.stream_chat(messages))
+            validate_translation(text, result)
         except LLMError as e:
             if not self._cancelled:
                 self.block_failed.emit(idx, str(e))
@@ -433,13 +458,14 @@ class TranslateWorker(QThread):
                     self.chunk.emit(cached)
                     self.finished_ok.emit(cached)
                     return
-            if self._messages is None and getattr(self._client, "is_free", False):
-                # 免费引擎：非流式，一次返回整段；弹窗被关就别把回退链跑完
+            if self._messages is None and is_direct_engine(self._client):
+                # 直译引擎一次返回整段，弹窗被关就别把回退链跑完
                 result = self._client.translate(
                     self._text, self._target_language,
                     should_abort=lambda: self._cancelled)
                 if self._cancelled:
                     return
+                validate_translation(self._text, result)
                 self.chunk.emit(result)
                 self.finished_ok.emit(result)
                 if key:
@@ -453,6 +479,8 @@ class TranslateWorker(QThread):
                 parts.append(piece)
                 self.chunk.emit(piece)
             full = "".join(parts)
+            if key is not None:
+                validate_translation(self._text, full)
             self.finished_ok.emit(full)
             if key and full.strip():
                 cache_put(key, full)

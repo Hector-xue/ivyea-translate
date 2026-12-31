@@ -1,6 +1,6 @@
 [![Ivyea Translate](docs/brand/cover.webp)](https://translate.ivyea.com/?lang=en)
 
-[中文](README.md) · **English**　 [Windows](https://translate.ivyea.com/download/IvyeaTranslate-Setup.exe) · [Mac beta](https://translate.ivyea.com/download/IvyeaTranslate-mac-arm64.dmg) · [Tour](https://translate.ivyea.com/?lang=en#preview) · [v0.37.3](https://github.com/Hector-xue/ivyea-translate/releases/tag/v0.37.3)
+[中文](README.md) · **English**　 [Windows](https://translate.ivyea.com/download/IvyeaTranslate-Setup.exe) · [Mac beta](https://translate.ivyea.com/download/IvyeaTranslate-mac-arm64.dmg) · [Tour](https://translate.ivyea.com/?lang=en#preview) · [v0.37.4](https://github.com/Hector-xue/ivyea-translate/releases/tag/v0.37.4)
 
 # Ivyea Translate
 
@@ -48,10 +48,15 @@ Writing also supports messages, comments, social posts and general text. Transla
 
 ## Choose an engine
 
-- **Automatic `auto`** uses the configured language model when a key is present. Otherwise it tries free online providers first. If those fail, it can fall back to an installed local model.
-- **Free `free`** can send the same text to several providers, including DeepL, Google, Tencent TranSmart and Bing. Availability varies by network and service.
+- **Automatic `auto`** uses the configured language model when its API key is present. Otherwise it tries free online providers first. If those fail, it can fall back to an installed local model.
+- **Free `free`** switches between Google, Tencent TranSmart and Bing. Availability varies by network and service. If all enabled providers fail, it tries an installed local model.
+- **DeepL API `deepl`** requires explicit selection and your own [DeepL API key](https://developers.deepl.com/docs/getting-started/auth). The key determines the Free or Pro endpoint. Translation, back-translation and connection tests may count toward usage. Requests that fail stay with DeepL. The old anonymous provider has been removed. Neither automatic mode nor a saved preference for that provider enables the official API.
 - **Your model `llm`** uses the OpenAI-compatible endpoint you configure. Pricing and access depend on the provider.
 - **Local `local`** translates on your machine using Hy-MT2 and llama.cpp. The initial download needs internet access. Speed depends on your hardware.
+
+**Manage free providers.** In Settings → Translation engine → Manage free engines, enable the services you want, choose a preferred provider and save. The default favors the last successful service. Slow responses can trigger parallel requests with the same text. Enable just one provider to restrict sharing. Check selected uses a fixed English sentence and tests translation to Simplified Chinese. Test connection uses the current form without saving it.
+
+**If you see an upgrade notice or a verification page.** When a response is flagged, the app retries that segment with another provider and pauses the affected service for 20 seconds to 10 minutes. It checks the service with a sample before using it again. You can also retest it manually. History is preserved, so translate affected entries again. These checks cannot guarantee translation quality.
 
 <details>
 <summary>Engine settings and model installation</summary>
@@ -115,7 +120,7 @@ QT_QPA_PLATFORM=offscreen python -m pytest tests/ -q
 
 - **Windows.** Run [build.bat](build.bat) at the repository root for `dist\IvyeaTranslate\IvyeaTranslate.exe`. Install Inno Setup 6, add its compiler to your command path and run `iscc installer.iss` for `dist\IvyeaTranslate-Setup.exe`.
 - **Mac.** Install project dependencies and PyInstaller on Apple Silicon. Run `pyinstaller ivyea-translate-mac.spec` to build `dist/IvyeaTranslate.app`. See CI for the disk image.
-- **Check on Windows.** Test tray behavior, single instance, keyless translation, screenshot placement, overlays, pinning, resizing and 150% scaling. Test streaming, tone and email subjects with a model.
+- **Check on Windows.** Test tray behavior, single instance, keyless translation, screenshot placement, overlays, pinning, resizing and 150% scaling. Check provider tests and confirm your free provider settings survive a restart. Test streaming, tone and email subjects with a model.
 - **Check on Mac.** Verify the disk image, startup, menu bar, permissions, copy detection, OCR selection, Retina coordinates, all four tabs, clearing and back-translation layout. Offscreen tests cannot verify these interactions.
 
 The [release sync script](deploy/sync-release.sh) copies official packages and version metadata to the download directory. It is separate from development builds.
