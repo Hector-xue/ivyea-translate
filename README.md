@@ -1,6 +1,6 @@
 [![Ivyea Translate](docs/brand/cover.webp)](https://translate.ivyea.com/)
 
-**中文** · [English](README_EN.md)　 [下载 Windows](https://translate.ivyea.com/download/IvyeaTranslate-Setup.exe) · [Mac 测试版](https://translate.ivyea.com/download/IvyeaTranslate-mac-arm64.dmg) · [界面演示](https://translate.ivyea.com/#preview) · [v0.37.3](https://github.com/Hector-xue/ivyea-translate/releases/tag/v0.37.3)
+**中文** · [English](README_EN.md)　 [下载 Windows](https://translate.ivyea.com/download/IvyeaTranslate-Setup.exe) · [Mac 测试版](https://translate.ivyea.com/download/IvyeaTranslate-mac-arm64.dmg) · [界面演示](https://translate.ivyea.com/#preview) · [v0.37.4](https://github.com/Hector-xue/ivyea-translate/releases/tag/v0.37.4)
 
 # Ivyea Translate
 
@@ -48,15 +48,20 @@
 
 ## 选择翻译引擎
 
-- **自动 `auto`**　已配置 API Key 时调用大模型。否则优先使用免费在线服务。若这些服务失败且已安装本地模型，再尝试本地翻译。
-- **免费 `free`**　可能把同一段原文交给 DeepL、Google、腾讯 TranSmart、必应中的多个服务。可用性受网络和服务限制。
+- **自动 `auto`**　已配置大模型密钥时调用大模型。否则优先使用免费在线服务。若这些服务失败且已安装本地模型，再尝试本地翻译。
+- **免费 `free`**　在 Google、腾讯 TranSmart 和必应之间自动切换。可用性受网络和服务限制。全部不可用时会尝试已安装的本地模型。
+- **DeepL 官方 API `deepl`**　需主动选择并提供自己的 [DeepL API 密钥](https://developers.deepl.com/docs/getting-started/auth)。按密钥自动选择 Free 或 Pro。翻译、回译和测试连接可能计入用量。调用失败时不会将原文转交其他服务。升级前的匿名 DeepL 已移除，旧首选和自动模式都不会启用官方 API。
 - **我的大模型 `llm`**　调用配置的 OpenAI 兼容接口。可用范围及费用由服务商决定。
 - **本地模型 `local`**　用已下载的 Hy-MT2 和 llama.cpp 在本机翻译。首次下载需要联网，速度取决于设备。
+
+**管理免费来源。** 进入「设置 → 翻译引擎 → 管理免费引擎」，勾选允许使用的服务，选好首选并保存。默认优先使用上次成功的来源。响应慢时可能并行发送同一段原文，若只允许一家接收，请只勾选这一家。「检测已选」使用固定英文例句检查中译结果。「测试连接」按页面当前选项测试，不会保存设置。
+
+**遇到升级通知或验证页。** 应用会跳过识别出的异常回复，换来源重译该段，暂停异常来源 20 秒至 10 分钟，下次使用前用例句复查。也可点击「检测已选」主动重测。历史记录保留，请重新翻译旧记录中受影响的原文。译文检查无法保证内容准确。
 
 <details>
 <summary>查看设置页与模型安装步骤</summary>
 
-![正式版设置窗口中的主题和引擎选择](docs/demo/translate-settings.webp)
+![v0.37.3 设置窗口中的主题和引擎选择](docs/demo/translate-settings.webp)
 
 **配置自己的接口。** 打开「设置 → 翻译模型」，选择 DeepSeek、OpenAI、OpenRouter、硅基流动或自定义，核对接口地址、模型名和 API Key。选择相应引擎，测试连接并保存。
 
@@ -117,7 +122,7 @@ QT_QPA_PLATFORM=offscreen python -m pytest tests/ -q
 
 - **Windows 打包**。从仓库根目录运行 [build.bat](build.bat)，程序位于 `dist\IvyeaTranslate\IvyeaTranslate.exe`。安装 [Inno Setup 6](https://jrsoftware.org/isinfo.php) 并将编译器加入命令路径后，运行 `iscc installer.iss` 生成 `dist\IvyeaTranslate-Setup.exe`。
 - **macOS 打包**。在 Apple Silicon Mac 上安装项目依赖及 PyInstaller，运行 `pyinstaller ivyea-translate-mac.spec` 生成 `dist/IvyeaTranslate.app`。DMG 步骤见工作流。
-- **Windows 手测**。检查托盘与单实例、无 Key 首译、截图弹窗定位、原位翻译、弹窗钉住与缩放、150% 显示缩放，另测自配模型下的流式译文、风格和邮件主题。
+- **Windows 手测**。检查托盘与单实例、无 Key 首译、截图弹窗定位、原位翻译、弹窗钉住与缩放、150% 显示缩放，另测自配模型下的流式译文、风格和邮件主题。检查免费来源检测、勾选项和首选在保存后重启是否保留。
 - **macOS 手测**。检查 DMG 挂载、启动、菜单栏和权限提示，再核对双击复制、框选 OCR、Retina 坐标、四个页签、清空操作与回译布局。CI 的离屏启动检查无法覆盖这些交互。
 
 [发布同步脚本](deploy/sync-release.sh)负责把正式安装包与版本信息同步到门户下载目录。日常测试只需本地构建或查看工作流产物。

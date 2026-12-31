@@ -163,8 +163,6 @@ def test_shared_client_is_persistent():
     from ivyea_translate import free_engine as fe
 
     assert fe._shared_client() is fe._shared_client()
-    assert fe._deepl_client() is fe._deepl_client()
-    assert fe._shared_client() is not fe._deepl_client()
 
 
 def test_google_translate_parallel_chunks_keep_order(monkeypatch):
@@ -209,28 +207,16 @@ def test_hedge_does_not_launch_backup_when_primary_is_fast(fake_engines):
     assert calls == ["a"]                     # 备选没被浪费
 
 
-def test_deepl_is_never_used_as_hedge(fake_engines, monkeypatch):
-    """首选慢时，排在后面的 deepl 不能被拿来对冲（限流凶），要等首选有结果。"""
-    import time as _t
-    calls, make, install = fake_engines
+def test_anonymous_deepl_retired_including_prewarm():
+    from ivyea_translate import free_engine as fe
 
-    def slow(text, target):
-        calls.append("slow")
-        _t.sleep(0.3)
-        return "慢"
-
-    install([("slow", slow), make("deepl", result="D")])
-    eng = FreeEngine()
-    assert eng.translate("hi", "zh-CN", stagger_s=0.05) == "慢"
-    assert calls == ["slow"]
-
-
-def test_deepl_still_used_when_everything_else_failed(fake_engines):
-    calls, make, install = fake_engines
-    install([make("a", error=LLMError("x")), make("deepl", result="D")])
-    eng = FreeEngine()
-    assert eng.translate("hi", "zh-CN", stagger_s=0.05) == "D"
-    assert calls == ["a", "deepl"]
+    assert set(fe.FREE_PROVIDERS) == {"google", "transmart", "bing"}
+    assert {name for name, fn in fe._ENGINES} == set(fe.FREE_PROVIDERS)
+    assert set(fe._PREWARM_URLS) == set(fe.FREE_PROVIDERS)
+    engine = FreeEngine()
+    engine.preferred = "deepl"
+    assert engine.preferred is None
+    assert engine.prewarm_provider() == "google"
 
 
 def test_transmart_parses_lines_and_rejects_mismatch(monkeypatch):

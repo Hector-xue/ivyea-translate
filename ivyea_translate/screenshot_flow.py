@@ -232,7 +232,9 @@ class ScreenshotSession(QObject):
             self.view.set_done(full)
         self.trace.finish()
         self._closed = True
-        self.finished.emit(source, full, self._target)
+        # 屏幕仍展示成功的段落及出错位置，含失败提示的拼接结果不入历史。
+        if not self._failures:
+            self.finished.emit(source, full, self._target)
 
     def _fail(self, message: str) -> None:
         if self.inplace:

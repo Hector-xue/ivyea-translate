@@ -152,7 +152,10 @@ def test_partial_failure_is_inline_not_fatal(qapp, fake_ocr):
     view = _PopupView()
     s = sf.ScreenshotSession("popup", view, lambda: _FreeClient(fail_on={"bad"}),
                              target_for=lambda t: "zh-CN", style="general")
+    saved = []
+    s.finished.connect(lambda *args: saved.append(args))
     _run(qapp, s, view, lambda v: _has(v, "done"))
+    assert saved == []
     assert view.events[-1][1] == "<good>\n\n[翻译失败：boom]"
 
 

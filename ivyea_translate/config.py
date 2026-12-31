@@ -8,8 +8,9 @@ from __future__ import annotations
 import json
 import os
 import threading
-from copy import deepcopy
+from copy import copy, deepcopy
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any, Dict, List, Tuple
 
 CONFIG_DIR = Path(os.environ.get("IVYEA_TRANSLATE_HOME", str(Path.home() / ".ivyea-translate")))
@@ -73,6 +74,9 @@ STYLES: List[Tuple[str, str]] = [
     ("concise", "简洁"),
 ]
 
+FREE_PROVIDERS = {"google": "Google", "transmart": "腾讯 TranSmart", "bing": "必应"}
+
+
 DEFAULT_CONFIG: Dict[str, Any] = {
     "provider": {
         "preset": "deepseek",
@@ -89,7 +93,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "secondary_language": "en",     # 自动方向的次语言
         "style": "general",
         # 翻译引擎：auto(配了Key用大模型,否则免费,已装本地模型时断网兜底) /
-        # free(始终免费) / llm(始终大模型) / local(始终本地离线模型)
+        # free(免费源和已安装的离线模型) / llm / local / deepl(仅官方 API)
         "engine": "auto",
     },
     "email": {
@@ -139,7 +143,12 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     },
     "onboarded": False,  # 首次启动显示上手引导后置 True
     "free_engine": {
-        "preferred": "",  # 记住上次命中的免费端点，下次优先用（免去 DeepL 首次重试等待）
+        "enabled": list(FREE_PROVIDERS),
+        "priority": "",   # 用户指定的首选，留空时自动选择
+        "preferred": "",  # 最近一次成功的免费端点
+    },
+    "deepl": {
+        "api_key": "",    # 仅主动选择官方 API 时使用，与大模型配置分开
     },
     "local_model": {
         # 用户在设置里选的本地模型 id（见 local_model.MODELS）；下载/启动都按它来
@@ -190,6 +199,16 @@ class Config:
 
     def _migrate(self) -> None:
         """老配置的默认值升级（用户自定义过的值不动）。"""
+        free = self._data["free_engine"]
+        if not isinstance(free, dict):
+            free = self._data["free_engine"] = deepcopy(DEFAULT_CONFIG["free_engine"])
+        enabled = free["enabled"]
+        free["enabled"] = [name for name in FREE_PROVIDERS
+                           if isinstance(enabled, list) and name in enabled]
+        # 旧匿名 DeepL 已下线。移除无效首选，不能把它当成用户对官方 API 的授权。
+        for key in ("preferred", "priority"):
+            if free[key] not in free["enabled"]:
+                free[key] = ""
         ui = self._data.get("ui", {})
         # v0.1.x 默认弹窗宽 420 偏小；等于旧默认值视为未自定义，升到新默认
         if ui.get("popup_width") == 420:
@@ -213,13 +232,25 @@ class Config:
         if isinstance(cw, dict) and "max_chars" in cw:
             self._data.setdefault("double_copy", {})["max_chars"] = cw["max_chars"]
 
+    def snapshot(self) -> Config:
+        """仅在内存中测试尚未保存的设置，不重新读取实际配置。"""
+        cfg = copy(self)
+        cfg._lock = threading.RLock()
+        cfg._data = self.as_dict()
+        return cfg
+
     def save(self) -> None:
         with self._lock:
             self._path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self._path.with_suffix(".json.tmp")
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(self._data, f, ensure_ascii=False, indent=2)
-            os.replace(tmp, self._path)
+            # 配置可能含用户密钥。使用仅当前用户可读写的临时文件，关闭后再原子替换。
+            tmp = NamedTemporaryFile("w", encoding="utf-8", dir=self._path.parent,
+                                     prefix=".config-", delete=False)
+            try:
+                with tmp:
+                    json.dump(self._data, tmp, ensure_ascii=False, indent=2)
+                os.replace(tmp.name, self._path)
+            finally:
+                Path(tmp.name).unlink(missing_ok=True)
 
     def get(self, dotted_key: str, default: Any = None) -> Any:
         with self._lock:
